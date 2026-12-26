@@ -836,23 +836,29 @@ def create_app(initial_config: AgentConfig | None = None) -> FastAPI:
     }
 
     def _run_setup_env_worker() -> None:
-        script = root_dir / "plugins" / "qwen-image-21" / "setup_env.ps1"
+        is_win = os.name == "nt"
+        script = root_dir / "plugins" / "qwen-image-21" / ("setup_env.ps1" if is_win else "setup_env.sh")
         with setup_env_lock:
-            setup_env_state.update(running=True, done=False, ok=False, log=["Avvio setup_env.ps1..."], error="")
+            setup_env_state.update(running=True, done=False, ok=False, log=[f"Avvio {script.name}..."], error="")
         if not script.is_file():
             with setup_env_lock:
-                setup_env_state.update(running=False, done=True, ok=False, error="setup_env.ps1 non trovato.")
+                setup_env_state.update(running=False, done=True, ok=False, error=f"{script.name} non trovato.")
             return
         try:
+            cmd = (
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]
+                if is_win
+                else ["bash", str(script)]
+            )
             proc = subprocess.Popen(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                cmd,
                 cwd=str(root_dir),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if is_win else 0,
             )
             assert proc.stdout is not None
             for line in proc.stdout:

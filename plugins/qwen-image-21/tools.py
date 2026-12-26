@@ -42,18 +42,27 @@ def _is_strata_online(config: AgentConfig) -> bool:
 
 def _stop_port(port: int, wait_s: float = 2.0) -> bool:
     """Stop any process listening on `port` to free GPU VRAM. Returns True if one was stopped."""
-    ps = (
-        f"$c = Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue; "
-        "if ($c) { $c | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }; 'STOPPED' }"
-    )
-    proc = subprocess.run(
-        ["powershell", "-NoProfile", "-Command", ps],
-        capture_output=True,
-        text=True,
-        timeout=15,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
-    )
-    was_running = "STOPPED" in (proc.stdout or "")
+    if os.name == "nt":
+        ps = (
+            f"$c = Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue; "
+            "if ($c) { $c | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }; 'STOPPED' }"
+        )
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+        )
+        was_running = "STOPPED" in (proc.stdout or "")
+    else:
+        proc = subprocess.run(
+            ["bash", "-lc", f"pids=$(lsof -ti :{port} 2>/dev/null); if [ -n \"$pids\" ]; then kill -9 $pids && echo STOPPED; fi"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        was_running = "STOPPED" in (proc.stdout or "")
     if was_running and wait_s > 0:
         time.sleep(wait_s)
     return was_running
@@ -112,9 +121,10 @@ def _start_strata(config: AgentConfig, profile_path: Path = DEFAULT_PROFILE) -> 
 
 
 def _find_image_python() -> Path | None:
-    venv_py = ROOT_DIR / ".venv-image" / "Scripts" / "python.exe"
-    if venv_py.is_file():
-        return venv_py
+    for rel in ((".venv-image", "Scripts", "python.exe"), (".venv-image", "bin", "python")):
+        cand = ROOT_DIR.joinpath(*rel)
+        if cand.is_file():
+            return cand
     return None
 
 
