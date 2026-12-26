@@ -1059,6 +1059,18 @@ def main() -> None:
 
     cfg = AgentConfig(workspace=args.workspace.resolve(), auto_approve=not args.ask)
     app = create_app(cfg)
+
+    # Wait briefly if previous instance is still releasing the port during self-restart
+    import socket
+    import time
+
+    deadline = time.monotonic() + 6.0
+    while time.monotonic() < deadline:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if s.connect_ex((args.host, args.port)) != 0:
+                break
+        time.sleep(0.25)
+
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 

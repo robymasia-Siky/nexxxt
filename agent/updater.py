@@ -385,40 +385,39 @@ def get_setup_diagnostics(root_dir: Path, config: AgentConfig, strata_online: bo
 
 
 def restart_current_process(root_dir: Path | None = None) -> None:
-    """Spawn a delayed fresh `qwen4-app` process (after port 8765 is freed) and exit current one."""
+    """Spawn a fresh `qwen4-app` process and exit current one (new process waits for port release)."""
     base_dir = root_dir or Path(__file__).resolve().parent.parent
     log_dir = base_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
-    log_file = log_dir / "web_restart.log"
+    log_fh = (log_dir / "web_restart.log").open("ab")
     py = sys.executable
 
     if os.name == "nt":
-        ps_cmd = (
-            f"Start-Sleep -Milliseconds 1500; "
-            f"& '{py}' -m agent.web_app *>> '{log_file}'"
+        base_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200) | getattr(
+            subprocess, "CREATE_NO_WINDOW", 0x08000000
         )
-        creationflags = (
-            getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
-            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
-            | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-        )
-        subprocess.Popen(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", ps_cmd],
-            cwd=str(base_dir),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            creationflags=creationflags,
-        )
+        breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+        for flags in (base_flags | breakaway, base_flags):
+            try:
+                subprocess.Popen(
+                    [py, "-m", "agent.web_app"],
+                    cwd=str(base_dir),
+                    stdin=subprocess.DEVNULL,
+                    stdout=log_fh,
+                    stderr=subprocess.STDOUT,
+                    close_fds=True,
+                    creationflags=flags,
+                )
+                break
+            except OSError:
+                continue
     else:
-        sh_cmd = f"sleep 1.5 && '{py}' -m agent.web_app >> '{log_file}' 2>&1"
         subprocess.Popen(
-            ["bash", "-lc", sh_cmd],
+            [py, "-m", "agent.web_app"],
             cwd=str(base_dir),
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
             close_fds=True,
             start_new_session=True,
         )

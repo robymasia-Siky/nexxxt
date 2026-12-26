@@ -2732,7 +2732,11 @@
           document.getElementById('update-banner-text').textContent = res.message || 'Riavvio in corso...';
           await fetch('/api/update/restart', { method: 'POST' });
           const waitBackOnline = async (attempts = 0) => {
-            if (attempts > 25) { location.reload(); return; }
+            if (attempts > 25) {
+              document.getElementById('update-banner-text').textContent = 'Aggiornamento completato! Ricarica o riavvia nexxxt.';
+              if (btn) { btn.disabled = false; btn.textContent = 'Ricarica'; btn.onclick = () => location.reload(); }
+              return;
+            }
             try {
               const r = await fetch('/api/status', { cache: 'no-store' });
               if (r.ok && attempts >= 2) { location.reload(); return; }
