@@ -1,0 +1,5 @@
+{
+  "name": "qwen-image-21",
+  "description": "Local image generation & editing with Qwen-Image-2.1 (7B): pauses Strata to free GPU VRAM, runs generation with CPU offload, and restarts Strata automatically.",
+  "entry": "tools.py"
+}

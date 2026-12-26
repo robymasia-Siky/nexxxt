@@ -1,0 +1,36 @@
+# Python & Virtual Environments
+.venv/
+.venv-image/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Secrets & Local State
+.env
+.nexxxt_browser_profile/
+.nexxxt_uploads/
+.nexxxt_version.json
+.nexxxt_profile.json
+.nexxxt_settings.json
+
+# Runtime Data & User Logs
+logs/
+sessions/
+memory/
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.wav
+*.mp3
+
+# Heavy Local AI Models & ComfyUI Installation (auto-installed via Onboarding Wizard)
+ComfyUI/
+models_cache/
+*.safetensors
+*.gguf
+*.ckpt
+*.pt
+*.bin

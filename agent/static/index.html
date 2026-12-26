@@ -1,0 +1,2807 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEXXXT — Dark Neural Studio</title>
+  <link rel="icon" type="image/png" href="/static/nexxxt.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Orbitron:wght@600;800&family=Space+Grotesk:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #030306;
+      --panel: #08090f;
+      --panel-2: #0d1018;
+      --border: #1e2436;
+      --text: #e8eeff;
+      --muted: #7c87a6;
+      --accent: #00e5ff;
+      --violet: #a855f7;
+      --green: #00ff9d;
+      --yellow: #ffbd2e;
+      --red: #ff2a6d;
+      --code-bg: #04050a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 50% 45%, rgba(168,85,247,0.08) 0%, transparent 45%),
+        radial-gradient(circle at 12% 85%, rgba(0,229,255,0.06) 0%, transparent 40%),
+        #030306;
+      color: var(--text);
+      height: 100vh;
+      width: 100vw;
+      display: grid;
+      grid-template-columns: var(--left-w, 520px) 10px minmax(260px, 1fr) 10px var(--right-w, 320px);
+      overflow: hidden;
+    }
+    .brand, .jarvis-title, .section-title, strong {
+      font-family: "Orbitron", "Space Grotesk", sans-serif;
+    }
+    code, pre, .diff-body, .log-result, textarea {
+      font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+    }
+    aside, main, .jarvis-panel {
+      min-width: 0;
+    }
+    .resizer {
+      background: #0b0e17;
+      border-left: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      cursor: col-resize;
+      transition: background 0.15s, box-shadow 0.15s;
+      user-select: none;
+      touch-action: none;
+      position: relative;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .resizer::after {
+      content: "";
+      width: 3px;
+      height: 56px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, #00e5ff, #a855f7);
+      opacity: 0.55;
+    }
+    .resizer:hover, .resizer.dragging {
+      background: rgba(0,229,255,0.14);
+      box-shadow: 0 0 12px rgba(0,229,255,0.35);
+    }
+    .resizer:hover::after, .resizer.dragging::after {
+      opacity: 1;
+    }
+    .jarvis-panel {
+      background: linear-gradient(180deg, #04050a 0%, #090612 55%, #030306 100%);
+      border-left: 1px solid var(--border);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      overflow-y: auto;
+    }
+    .jarvis-title {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 800;
+      text-shadow: 0 0 12px rgba(0,229,255,0.45);
+    }
+    #jarvis-canvas {
+      width: 240px;
+      height: 240px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(168,85,247,0.16) 0%, rgba(0,229,255,0.06) 45%, rgba(3,3,6,0.96) 72%);
+      border: 1px solid rgba(0,229,255,0.35);
+      box-shadow: 0 0 36px rgba(0,229,255,0.22), inset 0 0 28px rgba(168,85,247,0.2);
+    }
+    .jarvis-state {
+      font-family: "Orbitron", sans-serif;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      text-shadow: 0 0 10px rgba(0,229,255,0.4);
+    }
+    .jarvis-transcript {
+      width: 100%;
+      min-height: 54px;
+      max-height: 110px;
+      overflow-y: auto;
+      background: rgba(13,17,23,0.75);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+      text-align: center;
+    }
+    .jarvis-controls {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .jarvis-btn-mic {
+      width: 100%;
+      padding: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: 8px;
+      background: rgba(47,129,247,0.18);
+      border: 1px solid #2f81f7;
+      color: #79c0ff;
+    }
+    .jarvis-btn-mic.listening {
+      background: rgba(248,81,73,0.22);
+      border-color: var(--red);
+      color: #ff7b72;
+      animation: pulseBorder 1.2s infinite;
+    }
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(248,81,73,0.45); }
+      50% { box-shadow: 0 0 0 8px rgba(248,81,73,0); }
+    }
+    select.jarvis-select {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+      height: 100vh;
+    }
+    .side-tabs {
+      display: flex;
+      gap: 6px;
+    }
+    .side-tab {
+      flex: 1;
+      padding: 8px 10px;
+      font-family: "Orbitron", sans-serif;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: #0d1018;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .side-tab.active {
+      background: linear-gradient(135deg, rgba(0,229,255,0.2), rgba(168,85,247,0.2));
+      border-color: var(--accent);
+      color: var(--accent);
+      box-shadow: 0 0 12px rgba(0,229,255,0.2);
+    }
+    .tab-pane {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+    }
+    .tab-pane.active {
+      display: flex;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 16px;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .badge.online { background: rgba(63,185,80,0.18); color: var(--green); }
+    .badge.offline { background: rgba(248,81,73,0.18); color: var(--red); }
+    .badge.idle { background: rgba(139,148,158,0.16); color: var(--muted); }
+    .badge.generating { background: rgba(163,113,247,0.20); color: #c9a7ff; border: 1px solid rgba(163,113,247,0.45); }
+    #img-gen-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .img-gen-bar-wrap {
+      width: 44px;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.10);
+      overflow: hidden;
+      display: none;
+    }
+    .img-gen-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #8b5cf6, #3fb950);
+      transition: width 0.25s ease;
+    }
+    .section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+    }
+    input[type="text"] {
+      width: 100%;
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+    .row { display: flex; gap: 6px; margin-top: 6px; }
+    button {
+      background: #0d1018;
+      color: var(--text);
+      border: 1px solid #283048;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      font-family: "Space Grotesk", sans-serif;
+      font-weight: 600;
+      transition: all 0.15s;
+    }
+    button:hover {
+      background: #151b2b;
+      border-color: var(--accent);
+      box-shadow: 0 0 10px rgba(0,229,255,0.18);
+    }
+    button.primary {
+      background: linear-gradient(135deg, #00c8ff, #7c3aed);
+      border-color: #00e5ff;
+      color: #030306;
+      font-weight: 700;
+    }
+    button.primary:hover {
+      filter: brightness(1.12);
+      box-shadow: 0 0 14px rgba(0,229,255,0.4);
+    }
+    button.danger { background: rgba(248,81,73,0.18); border-color: var(--red); color: var(--red); }
+    button.approve { background: rgba(63,185,80,0.18); border-color: var(--green); color: var(--green); }
+    label.toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .claude-phase {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(47,129,247,0.14);
+      border: 1px solid rgba(88,166,255,0.35);
+      color: #79c0ff;
+      font-size: 12px;
+      font-weight: 600;
+      margin: 4px 0;
+    }
+    .phase-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #58a6ff;
+      animation: phasePulse 1s infinite ease-in-out;
+    }
+    @keyframes phasePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.75); }
+    }
+    .log-list, .plan-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 190px;
+      overflow-y: auto;
+      font-size: 12px;
+    }
+    #log-list {
+      flex: 1;
+      min-height: 0;
+      max-height: none;
+      overflow-y: auto;
+      font-size: 13px;
+      gap: 8px;
+      padding-right: 2px;
+    }
+    .log-item {
+      padding: 10px 12px;
+      background: #0b0e17;
+      border-radius: 8px;
+      border-left: 3px solid var(--accent);
+      word-break: break-word;
+      line-height: 1.45;
+      font-size: 13px;
+    }
+    .log-result {
+      font-size: 12px;
+      color: #a6b2d4;
+      margin-top: 5px;
+      white-space: pre-wrap;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+    .plan-item { display: flex; gap: 6px; align-items: flex-start; }
+    main {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      position: relative;
+      background: #030306;
+    }
+    #skull-backdrop {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+    .skull-brand {
+      font-family: 'Orbitron', sans-serif;
+      font-size: clamp(26px, 4vw, 46px);
+      font-weight: 800;
+      letter-spacing: 16px;
+      padding-left: 16px;
+      text-transform: uppercase;
+      background: linear-gradient(180deg, rgba(210,225,245,0.42) 0%, rgba(90,108,138,0.28) 55%, rgba(16,20,32,0.55) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      -webkit-text-stroke: 1px rgba(0,229,255,0.24);
+      text-shadow: 0 0 22px rgba(0,229,255,0.18), 0 6px 18px rgba(0,0,0,0.92);
+      opacity: 0.72;
+      user-select: none;
+    }
+    #skull-backdrop img {
+      width: min(460px, 68%);
+      height: auto;
+      opacity: 0.34;
+      mix-blend-mode: lighten;
+      -webkit-mask-image: radial-gradient(circle, rgba(0,0,0,1) 50%, rgba(0,0,0,0) 80%);
+      mask-image: radial-gradient(circle, rgba(0,0,0,1) 50%, rgba(0,0,0,0) 80%);
+      filter: drop-shadow(0 0 42px rgba(0,229,255,0.22));
+      animation: skullFloat 7s ease-in-out infinite;
+    }
+    @keyframes skullFloat {
+      0%, 100% { transform: translateY(0) scale(1); opacity: 0.31; }
+      50% { transform: translateY(-6px) scale(1.02); opacity: 0.40; }
+    }
+    #messages {
+      position: relative;
+      z-index: 1;
+      flex: 1;
+      min-height: 0;
+      overflow-y: scroll;
+      padding: 20px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(0,229,255,0.55) rgba(8,10,18,0.85);
+    }
+    #messages::-webkit-scrollbar {
+      width: 10px;
+    }
+    #messages::-webkit-scrollbar-track {
+      background: rgba(8, 10, 18, 0.85);
+      border-left: 1px solid rgba(0, 229, 255, 0.12);
+    }
+    #messages::-webkit-scrollbar-thumb {
+      background: linear-gradient(180deg, rgba(0,229,255,0.55), rgba(168,85,247,0.55));
+      border-radius: 6px;
+      border: 2px solid rgba(8, 10, 18, 0.85);
+    }
+    #messages::-webkit-scrollbar-thumb:hover {
+      background: linear-gradient(180deg, rgba(0,229,255,0.85), rgba(168,85,247,0.85));
+    }
+    .msg {
+      max-width: 900px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      line-height: 1.55;
+      font-size: 14px;
+      border: 1px solid var(--border);
+      backdrop-filter: blur(4px);
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: rgba(14, 24, 42, 0.88);
+      border-color: rgba(0,229,255,0.38);
+      box-shadow: 0 0 16px rgba(0,229,255,0.08);
+    }
+    .msg.assistant {
+      align-self: flex-start;
+      background: rgba(8, 9, 15, 0.9);
+      border-color: rgba(168,85,247,0.28);
+      width: 100%;
+    }
+    .msg.approval {
+      align-self: flex-start;
+      background: rgba(210,153,34,0.1);
+      border-color: var(--yellow);
+      width: 100%;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      position: relative;
+      font-size: 13px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 13px; }
+    .copy-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      font-size: 11px;
+      padding: 3px 7px;
+    }
+    #attachments-bar {
+      display: none;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 24px 0;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+    }
+    .att-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #1f2a3d;
+      border: 1px solid #2f4364;
+      color: #c9d1d9;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .att-chip button {
+      padding: 0 4px;
+      font-size: 11px;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+    }
+    .drag-over {
+      outline: 2px dashed var(--accent);
+      outline-offset: -8px;
+    }
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: min(680px, 92vw);
+      max-height: 82vh;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .gh-results {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 360px;
+    }
+    .gh-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .diff-card {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      width: 100%;
+      max-width: 900px;
+      align-self: flex-start;
+    }
+    .diff-header {
+      background: #161b22;
+      padding: 6px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .diff-body {
+      padding: 8px 12px;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      max-height: 260px;
+      overflow: auto;
+      white-space: pre;
+    }
+    .diff-add { background: rgba(63,185,80,0.16); color: #7ee787; display: block; }
+    .diff-del { background: rgba(248,81,73,0.16); color: #ffa198; display: block; }
+    .diff-hdr { color: #79c0ff; display: block; }
+    .composer {
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+      padding: 14px 24px;
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+    textarea {
+      flex: 1;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: inherit;
+      resize: none;
+      min-height: 46px;
+      max-height: 180px;
+    }
+    .status-line {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 0 24px 8px;
+      background: var(--panel);
+    }
+    .update-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 14px;
+      background: linear-gradient(90deg, rgba(163,113,247,0.22), rgba(63,185,80,0.18));
+      border-bottom: 1px solid rgba(163,113,247,0.45);
+      font-size: 12px;
+      color: var(--text);
+    }
+    .update-banner.show { display: flex; }
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 7, 11, 0.78);
+      backdrop-filter: blur(6px);
+      z-index: 9999;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal-card {
+      width: min(680px, 100%);
+      max-height: 90vh;
+      overflow-y: auto;
+      background: #0d1117;
+      border: 1px solid rgba(163,113,247,0.45);
+      border-radius: 14px;
+      padding: 20px 22px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .setup-step {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .setup-step-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .setup-log {
+      display: none;
+      max-height: 110px;
+      overflow-y: auto;
+      background: #05070b;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11px;
+      color: #a5d6ff;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <span style="display:flex;align-items:center;gap:8px;"><img src="/static/nexxxt.png" alt="nexxxt" style="width:24px;height:24px;border-radius:6px;" />nexxxt</span>
+      <span style="display:flex;align-items:center;gap:4px;">
+        <button onclick="nudgePanel('left', -80)" title="Stringi barra sinistra" style="padding:2px 6px;font-size:11px;">-</button>
+        <button onclick="nudgePanel('left', 80)" title="Allarga barra sinistra" style="padding:2px 6px;font-size:11px;">+</button>
+        <span id="strata-badge" class="badge offline">Offline</span>
+        <span id="img-gen-badge" class="badge idle" title="Stato generatore immagini (ComfyUI)">
+          <span id="img-gen-label">Img: Pronto</span>
+          <span id="img-gen-bar-wrap" class="img-gen-bar-wrap"><span id="img-gen-bar" class="img-gen-bar"></span></span>
+        </span>
+      </span>
+    </div>
+
+    <div class="side-tabs">
+      <button id="tab-btn-live" class="side-tab active" onclick="switchLeftTab('live')">Lavoro Live</button>
+      <button id="tab-btn-tools" class="side-tab" onclick="switchLeftTab('tools')">Strumenti &amp; Setup</button>
+      <button class="side-tab" onclick="openOnboardingModal()" title="Configurazione guidata modelli">Setup</button>
+      <button id="btn-check-updates" class="side-tab" onclick="checkUpdatesNow(true)" title="Controlla aggiornamenti GitHub">Aggiorna</button>
+    </div>
+    <div id="update-banner" class="update-banner">
+      <span id="update-banner-text">Nuovo aggiornamento disponibile!</span>
+      <button id="update-apply-btn" class="primary" style="padding:4px 10px;font-size:11px;" onclick="applyUpdateNow()">Aggiorna ora</button>
+    </div>
+
+    <div id="tab-live" class="tab-pane active" style="overflow:hidden;">
+      <div class="card" style="flex-shrink:0;">
+        <div class="section-title">Workspace Attivo</div>
+        <div id="active-ws-badge" style="font-size:11px;color:var(--accent);word-break:break-all;">-</div>
+      </div>
+
+      <div class="card" style="flex-shrink:0;">
+        <div class="section-title">Piano Lavoro</div>
+        <div id="plan-list" class="plan-list" style="max-height:140px;"><span style="color:var(--muted)">Nessun piano attivo</span></div>
+      </div>
+
+      <div class="card" style="flex:1; display:flex; flex-direction:column; min-height:0;">
+        <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;flex-shrink:0;">
+          <span>Lavoro in corso (Live)</span>
+          <span id="phase-badge-side" style="color:var(--accent);font-size:11px;text-transform:none;">Pronto</span>
+        </div>
+        <div id="log-list" class="log-list"></div>
+      </div>
+    </div>
+
+    <div id="tab-tools" class="tab-pane">
+      <div class="card">
+        <div class="section-title">Workspace (Progetto)</div>
+        <input type="text" id="workspace-input" />
+        <div class="row">
+          <button onclick="applyWorkspace()">Applica</button>
+          <button onclick="browseWorkspace()">Sfoglia...</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="display:flex;align-items:center;gap:6px;">
+            <img src="/static/nexxxt_skull.png" alt="nexxxt" style="width:20px;height:20px;border-radius:4px;mix-blend-mode:lighten;" />
+            Contesto (Auto-Compact)
+          </span>
+          <span id="ctx-label" style="color:var(--accent);">0 / 128k</span>
+        </div>
+        <div style="background:var(--panel);border-radius:999px;height:6px;overflow:hidden;border:1px solid var(--border);">
+          <div id="ctx-bar" style="height:100%;width:0%;background:var(--green);transition:width 0.25s;"></div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button onclick="compactNow()" style="width:100%">Compatta ora</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <label class="toggle">
+          <span>Auto-approva edit &amp; comandi</span>
+          <input type="checkbox" id="auto-toggle" onchange="toggleAuto()" />
+        </label>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Modello Immagini (Hugging Face)</span>
+          <a href="https://huggingface.co/models?search=Qwen-Image" target="_blank" style="color:var(--accent);font-size:11px;text-decoration:none;">Apri HF ↗</a>
+        </div>
+        <input type="text" id="image-model-input" placeholder="Qwen/Qwen-Image-2.1 o URL Hugging Face" />
+        <div class="row" style="margin-bottom:8px;">
+          <button onclick="downloadAndUseImageModel()" style="width:100%;">Scarica &amp; Usa modello</button>
+        </div>
+        <div id="hf-img-progress-wrap" style="display:none;margin-bottom:6px;">
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-bottom:3px;">
+            <span id="hf-img-pct">0%</span>
+            <span id="hf-img-bytes">0 MB</span>
+          </div>
+          <div style="background:var(--panel);border-radius:999px;height:8px;overflow:hidden;border:1px solid var(--border);">
+            <div id="hf-img-progress-bar" style="height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--green));transition:width 0.25s;"></div>
+          </div>
+        </div>
+        <div id="hf-img-status" style="font-size:11px;color:var(--muted);margin-bottom:6px;"></div>
+        <div class="row">
+          <input type="text" id="hf-img-query" value="Qwen-Image" placeholder="Cerca su Hugging Face..." style="margin:0;flex:1;" />
+          <button onclick="searchHfImageModels()">Cerca HF</button>
+        </div>
+        <div id="hf-img-results" style="margin-top:8px;max-height:170px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;"></div>
+        <div class="row" style="margin-top:10px">
+          <button onclick="resetChat()" style="width:100%">Nuova Chat</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">Skills &amp; Plugin (Nativi / Claude)</div>
+        <div class="row" style="margin-top:0; margin-bottom:6px;">
+          <button class="primary" onclick="openGitHubModal()" style="width:100%">GitHub Store (Plugin / Skills / MCP)</button>
+        </div>
+        <div class="row" style="margin-top:0; margin-bottom:8px;">
+          <button onclick="browseExtension()" style="flex:1">+ Cartella</button>
+          <button onclick="document.getElementById('ext-upload').click()" style="flex:1">+ Zip / .md</button>
+          <input id="ext-upload" type="file" accept=".zip,.md" style="display:none" onchange="uploadExtension(this)" />
+        </div>
+        <div id="ext-list" class="log-list" style="max-height:220px;"><span style="color:var(--muted)">Nessuna skill o plugin</span></div>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Chat Salvate</span>
+          <button onclick="newSession()" style="padding:2px 6px;font-size:10px;">+ Nuova</button>
+        </div>
+        <div id="sessions-list" class="log-list" style="max-height:160px;"></div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">Memoria &amp; Auto-Improve</div>
+        <div id="mem-counts" style="font-size:12px;color:var(--muted);margin-bottom:8px;">Globale: 0 · Progetto: 0</div>
+        <button onclick="openMemoryModal()" style="width:100%">Vedi / Gestisci Memoria</button>
+      </div>
+    </div>
+  </aside>
+
+  <div id="resizer-left" class="resizer" title="Trascina per ridimensionare (doppio clic per reset)"></div>
+
+  <main>
+    <div id="skull-backdrop" aria-hidden="true">
+      <img src="/static/nexxxt_skull.png" alt="" />
+      <div class="skull-brand">NEXXXT</div>
+    </div>
+    <div id="messages">
+      <div class="msg assistant">
+        <strong>nexxxt pronto.</strong> Seleziona la cartella del progetto a sinistra e chiedimi di analizzare, creare, modificare o testare codice.
+      </div>
+    </div>
+    <div id="status-line" class="status-line">Pronto.</div>
+    <div id="attachments-bar"></div>
+    <div class="composer">
+      <button onclick="document.getElementById('chat-file-input').click()" title="Allega qualsiasi file">Allega</button>
+      <input id="chat-file-input" type="file" multiple style="display:none" onchange="handleChatFiles(this.files)" />
+      <textarea id="prompt" rows="2" placeholder="Scrivi un task, modifica un piano, o trascina un file qui... (Invio per inviare)"></textarea>
+      <button id="stop-btn" class="danger" onclick="stopGeneration()" title="Ferma subito il modello">Stop</button>
+      <button id="send-btn" class="primary" onclick="sendMessage()">Invia</button>
+    </div>
+  </main>
+
+  <div id="resizer-right" class="resizer" title="Trascina per ridimensionare (doppio clic per reset)"></div>
+
+  <section class="jarvis-panel" aria-label="Assistente vocale nexxxt">
+    <div class="jarvis-title">
+      <span>nexxxt · Voice Core</span>
+      <span style="display:flex;align-items:center;gap:4px;">
+        <button onclick="nudgePanel('right', -60)" title="Stringi barra destra" style="padding:2px 6px;font-size:11px;">-</button>
+        <button onclick="nudgePanel('right', 60)" title="Allarga barra destra" style="padding:2px 6px;font-size:11px;">+</button>
+        <span id="jarvis-dot" style="width:8px;height:8px;border-radius:50%;background:#3fb950;"></span>
+      </span>
+    </div>
+    <canvas id="jarvis-canvas" width="260" height="260"></canvas>
+    <div id="jarvis-state" class="jarvis-state">In attesa</div>
+    <div id="jarvis-transcript" class="jarvis-transcript">Premi "Parla" per inviare comandi vocali a nexxxt.</div>
+
+    <div class="jarvis-controls">
+      <button id="mic-btn" class="jarvis-btn-mic" onclick="toggleMic()">Parla</button>
+      <div class="row" style="margin-top:0">
+        <button onclick="testVoice()" style="flex:1">Test Voce</button>
+        <button onclick="stopSpeaking()" style="flex:1">Stop Voce</button>
+      </div>
+      <div class="card">
+        <label class="toggle" style="margin-bottom:8px;">
+          <span>Risposte vocali</span>
+          <input type="checkbox" id="tts-toggle" checked />
+        </label>
+        <label class="toggle" style="margin-bottom:8px;">
+          <span>Hands-Free (continuo)</span>
+          <input type="checkbox" id="handsfree-toggle" checked />
+        </label>
+        <div class="section-title" style="margin-top:6px;">Voce Neurale</div>
+        <select id="voice-select" class="jarvis-select">
+          <option value="it-IT-ElsaNeural" selected>Elsa Neural (IT, femminile chiara)</option>
+          <option value="it-IT-IsabellaNeural">Isabella Neural (IT, femminile naturale)</option>
+          <option value="it-IT-GiuseppeMultilingualNeural">Giuseppe Neural (IT, maschile naturale)</option>
+          <option value="it-IT-DiegoNeural">Diego Neural (IT, maschile deciso)</option>
+          <option value="en-GB-RyanNeural">Ryan Neural (EN, stile Jarvis)</option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <div id="mem-modal" class="modal-backdrop" onclick="if (event.target === this) closeMemoryModal()">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:15px;">Memoria Persistente &amp; Auto-Improve</strong>
+        <button onclick="closeMemoryModal()">Chiudi</button>
+      </div>
+      <div class="row" style="margin-top:0;">
+        <input type="text" id="mem-input" placeholder="Insegna una regola o preferenza a nexxxt..." />
+        <select id="mem-scope" class="jarvis-select" style="width:120px;">
+          <option value="global">Globale</option>
+          <option value="project">Progetto</option>
+        </select>
+        <button class="primary" onclick="addMemoryManual()">Salva</button>
+      </div>
+      <div id="mem-body" class="gh-results"></div>
+    </div>
+  </div>
+
+  <div id="gh-modal" class="modal-backdrop" onclick="if (event.target === this) closeGitHubModal()">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:15px;">GitHub Store — Installa Plugin, Skills &amp; MCP su nexxxt</strong>
+        <button onclick="closeGitHubModal()">Chiudi</button>
+      </div>
+
+      <div class="row" style="margin-top:0;">
+        <input type="text" id="gh-direct-repo" placeholder="URL GitHub o owner/repo (es. anthropics/skills)" />
+        <button class="primary" onclick="installFromInput()">Installa Repo</button>
+      </div>
+
+      <div style="border-top:1px solid var(--border);padding-top:10px;">
+        <div class="row" style="margin-top:0;">
+          <input type="text" id="gh-search-query" placeholder="Cerca su GitHub (es. audio, react, blender, debug...)" />
+          <select id="gh-category" class="jarvis-select" style="width:150px;">
+            <option value="skills">Skills (SKILL.md)</option>
+            <option value="plugins">Plugin Claude</option>
+            <option value="mcp">Server MCP</option>
+          </select>
+          <button onclick="searchGitHub()">Cerca</button>
+        </div>
+        <div class="row" style="margin-top:6px;flex-wrap:wrap;">
+          <button onclick="installGitHubRepo('anthropics/skills')">+ anthropics/skills</button>
+          <button onclick="installGitHubRepo('obra/superpowers')">+ obra/superpowers</button>
+          <button onclick="installGitHubRepo('iPlug3/audio-plugin-dev-skills')">+ audio-plugin-dev-skills</button>
+        </div>
+      </div>
+
+      <div id="gh-status" style="font-size:12px;color:var(--muted);"></div>
+      <div id="gh-results" class="gh-results"></div>
+    </div>
+  </div>
+
+  <script>
+    let ws;
+    let running = false;
+
+    let streamingBubble = null;
+    let streamingRaw = '';
+    let activeSessionId = null;
+    let pendingApprovalId = null;
+    let phaseTimer = null;
+    let phaseStartTs = 0;
+    let lastActivityTs = 0;
+    let streamTokens = 0;
+    let isRunningTool = false;
+    let liveReasoningEl = null;
+    let liveReasoningText = '';
+    let queuedMessages = [];
+    let currentPhaseLabel = 'Riflettendo...';
+    let livePhaseEl = null;
+
+    function describeToolPhase(name, args) {
+      const target = args.path || args.file_path || args.command || args.pattern || args.query || args.url || args.title || '';
+      const short = String(target).slice(0, 60);
+      const map = {
+        repo_map: ['Mappando il codice', '#a371f7'],
+        list_dir: ['Esplorando cartella', '#58a6ff'],
+        search_files: ['Cercando file', '#58a6ff'],
+        grep_search: ['Cercando nel codice', '#58a6ff'],
+        read_file: ['Leggendo', '#58a6ff'],
+        write_file: ['Costruendo', '#3fb950'],
+        edit_file: ['Modificando', '#3fb950'],
+        auto_verify: ['Verificando e testando', '#d29922'],
+        run_command: ['Eseguendo nel progetto', '#d29922'],
+        web_search: ['Cercando sul web', '#79c0ff'],
+        fetch_url: ['Leggendo pagina web', '#79c0ff'],
+        browser_open: ['Aprendo browser', '#f778ba'],
+        browser_snapshot: ['Ispezionando pagina', '#f778ba'],
+        browser_click: ['Cliccando nel browser', '#f778ba'],
+        browser_type: ['Scrivendo nel browser', '#f778ba'],
+        browser_upload_file: ['Caricando file nel browser', '#f778ba'],
+        remember: ['Salvando in memoria', '#3fb950'],
+        recall: ['Consultando memoria', '#a371f7'],
+        propose_plan: ['Preparando piano progetto', '#d29922'],
+        update_plan: ['Aggiornando piano', '#d29922'],
+        send_email: ['Inviando email', '#f778ba'],
+        list_emails: ['Controllando inbox', '#79c0ff'],
+        read_email: ['Leggendo email', '#79c0ff'],
+      };
+      const [verb, color] = map[name] || ['Elaborando (' + name + ')', '#58a6ff'];
+      return { label: short ? `${verb}: ${short}` : `${verb}...`, color };
+    }
+
+    function showPhase(label) {
+      if (!phaseStartTs) phaseStartTs = Date.now();
+      currentPhaseLabel = label;
+      const now = Date.now();
+      const secs = Math.max(0, Math.floor((now - phaseStartTs) / 1000));
+      const idleSecs = Math.max(0, Math.floor((now - (lastActivityTs || phaseStartTs)) / 1000));
+      // Do NOT mark long-running tools (like cmake --build) as stalled!
+      const stalled = running && !isRunningTool && idleSecs >= 25;
+      const tokText = streamTokens > 0 ? ` · ${streamTokens} tok` : '';
+      const toolText = isRunningTool ? ' · in esecuzione' : '';
+      const stallText = stalled ? ` · fermo da ${idleSecs}s!` : '';
+      const displayLabel = `${label}${tokText}${toolText}${stallText}`;
+
+      const side = document.getElementById('phase-badge-side');
+      if (side) {
+        side.textContent = stalled ? `Fermo ${idleSecs}s` : (isRunningTool ? `Tool attivo ${secs}s` : (streamTokens > 0 ? `Attivo (${streamTokens}t)` : label.slice(0, 28)));
+        side.style.color = stalled ? '#ffbd2e' : '#00ff9d';
+      }
+      const status = document.getElementById('status-line');
+      if (status) status.textContent = displayLabel + ` (${secs}s)` + (queuedMessages.length ? ` · ${queuedMessages.length} in coda` : '');
+      if (!livePhaseEl) {
+        const box = document.getElementById('messages');
+        livePhaseEl = document.createElement('div');
+        livePhaseEl.className = 'claude-phase';
+        box.appendChild(livePhaseEl);
+        box.scrollTop = box.scrollHeight;
+      }
+      const dotColor = stalled ? '#ffbd2e' : '#00ff9d';
+      livePhaseEl.style.borderColor = stalled ? 'rgba(255,189,46,0.55)' : 'rgba(0,229,255,0.4)';
+      livePhaseEl.innerHTML = `<span class="phase-dot" style="background:${dotColor};"></span><span>${escapeHtml(displayLabel)}</span><span style="opacity:0.65;">${secs}s</span>`;
+    }
+
+    function clearPhase() {
+      if (phaseTimer) { clearInterval(phaseTimer); phaseTimer = null; }
+      if (livePhaseEl) { livePhaseEl.remove(); livePhaseEl = null; }
+      liveReasoningEl = null;
+      liveReasoningText = '';
+      streamTokens = 0;
+      const side = document.getElementById('phase-badge-side');
+      if (side) { side.textContent = 'Pronto'; side.style.color = 'var(--accent)'; }
+    }
+
+    function addLogEntry(title, color = '#2f81f7', detail = '') {
+      const list = document.getElementById('log-list');
+      const item = document.createElement('div');
+      item.className = 'log-item';
+      item.style.borderLeftColor = color;
+      const time = new Date().toLocaleTimeString('it-IT', { hour12: false });
+      item.innerHTML = `<div style="display:flex;justify-content:space-between;gap:6px;"><strong>${escapeHtml(title)}</strong><span style="color:var(--muted);font-size:10px;">${time}</span></div>` +
+        (detail ? `<div class="log-result">${escapeHtml(detail)}</div>` : '');
+      list.appendChild(item);
+      list.scrollTop = list.scrollHeight;
+    }
+
+    function switchLeftTab(tab) {
+      const liveBtn = document.getElementById('tab-btn-live');
+      const toolsBtn = document.getElementById('tab-btn-tools');
+      const livePane = document.getElementById('tab-live');
+      const toolsPane = document.getElementById('tab-tools');
+      if (tab === 'live') {
+        liveBtn.classList.add('active'); toolsBtn.classList.remove('active');
+        livePane.classList.add('active'); toolsPane.classList.remove('active');
+      } else {
+        toolsBtn.classList.add('active'); liveBtn.classList.remove('active');
+        toolsPane.classList.add('active'); livePane.classList.remove('active');
+      }
+    }
+
+    function connectWS() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+      ws.onopen = () => { refreshStatus(); refreshExtensions(); refreshMemory(); refreshSessions(true); };
+      ws.onclose = () => setTimeout(connectWS, 2000);
+      ws.onmessage = (ev) => handleEvent(JSON.parse(ev.data));
+    }
+
+    let imgGenFastTimer = null;
+
+    function renderImageGenStatus(ig) {
+      const badge = document.getElementById('img-gen-badge');
+      const label = document.getElementById('img-gen-label');
+      const barWrap = document.getElementById('img-gen-bar-wrap');
+      const bar = document.getElementById('img-gen-bar');
+      if (!badge || !label || !barWrap || !bar || !ig) return;
+
+      const pct = Math.max(0, Math.min(100, Number(ig.percent || 0)));
+      const phase = String(ig.phase || 'idle');
+      const running = Boolean(ig.running);
+      const step = Number(ig.step || 0);
+      const total = Number(ig.total_steps || 0);
+
+      badge.title = ig.message || 'Stato generatore immagini (ComfyUI)';
+      if (running) {
+        badge.className = 'badge generating';
+        barWrap.style.display = 'inline-block';
+        bar.style.width = `${pct}%`;
+        if (phase === 'generating' && total > 0) {
+          label.textContent = `Img: ${pct}% (${step}/${total})`;
+        } else if (phase === 'saving') {
+          label.textContent = `Img: ${pct}% Salvo`;
+        } else if (phase === 'restarting_strata') {
+          label.textContent = `Img: 100% Strata...`;
+        } else if (phase === 'loading') {
+          label.textContent = 'Img: Carico...';
+        } else {
+          label.textContent = 'Img: Avvio...';
+        }
+        if (!imgGenFastTimer) {
+          imgGenFastTimer = setInterval(refreshStatus, 1000);
+        }
+      } else {
+        if (imgGenFastTimer) {
+          clearInterval(imgGenFastTimer);
+          imgGenFastTimer = null;
+        }
+        if (phase === 'done') {
+          badge.className = 'badge online';
+          barWrap.style.display = 'inline-block';
+          bar.style.width = '100%';
+          label.textContent = 'Img: 100%';
+        } else if (phase === 'error') {
+          badge.className = 'badge offline';
+          barWrap.style.display = 'none';
+          bar.style.width = '0%';
+          label.textContent = 'Img: Errore';
+        } else if (ig.online) {
+          badge.className = 'badge online';
+          barWrap.style.display = 'none';
+          bar.style.width = '0%';
+          label.textContent = 'Img: Online';
+        } else {
+          badge.className = 'badge idle';
+          barWrap.style.display = 'none';
+          bar.style.width = '0%';
+          label.textContent = 'Img: Pronto';
+        }
+      }
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+        const badge = document.getElementById('strata-badge');
+        badge.textContent = data.strata_online ? 'Strata Online' : 'Strata Offline';
+        badge.className = 'badge ' + (data.strata_online ? 'online' : 'offline');
+        if (data.image_gen) renderImageGenStatus(data.image_gen);
+        document.getElementById('workspace-input').value = data.workspace;
+        const wsBadge = document.getElementById('active-ws-badge');
+        if (wsBadge) wsBadge.textContent = data.workspace;
+        document.getElementById('auto-toggle').checked = data.auto_approve;
+        const imgInput = document.getElementById('image-model-input');
+        if (imgInput && data.image_model && document.activeElement !== imgInput) imgInput.value = data.image_model;
+        renderPlan(data.plan || []);
+        if (data.token_usage) renderTokenUsage(data.token_usage);
+      } catch (e) {}
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    function renderImageCardHtml(imgPath) {
+      const cleanPath = String(imgPath || '').trim();
+      const src = `/api/workspace-file?path=${encodeURIComponent(cleanPath)}&t=${Date.now()}`;
+      const dlUrl = `/api/workspace-file?path=${encodeURIComponent(cleanPath)}&download=1`;
+      const fileName = cleanPath.split(/[\\/]/).pop() || 'image.png';
+      return (
+        `<div><strong>Immagine generata:</strong> <code>${escapeHtml(cleanPath)}</code></div>` +
+        `<img src="${src}" alt="Generated" style="max-width:100%;max-height:440px;border-radius:10px;border:1px solid var(--border);margin-top:8px;display:block;" />` +
+        `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">` +
+        `<a href="${dlUrl}" download="${escapeHtml(fileName)}" style="padding:5px 10px;border-radius:6px;border:1px solid var(--accent);color:var(--accent);text-decoration:none;font-size:12px;font-weight:600;">Scarica</a>` +
+        `<button onclick="saveImageToFolder('${escapeHtml(cleanPath).replace(/'/g, "\\'")}', this)" style="padding:5px 10px;font-size:12px;">Salva in cartella...</button>` +
+        `<span class="save-img-status" style="font-size:11px;color:var(--muted);align-self:center;"></span>` +
+        `</div>`
+      );
+    }
+
+    function renderMarkdown(text) {
+      const parts = text.split(/```([\s\S]*?)```/g);
+      let html = '';
+      for (let i = 0; i < parts.length; i++) {
+        if (i % 2 === 1) {
+          const lines = parts[i].split('\n');
+          const lang = lines[0].trim();
+          const code = lines.slice(1).join('\n');
+          html += `<pre><button class="copy-btn" onclick="copyCode(this)">Copia</button><code>${escapeHtml(code || parts[i])}</code></pre>`;
+        } else {
+          let seg = escapeHtml(parts[i])
+            .replace(/\[\[NEXXXT_IMAGE:([^\]]+)\]\]/g, (_m, p1) => renderImageCardHtml(p1))
+            .replace(/`([^`]+)`/g, '<code>$1</code>')
+            .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+            .replace(/\n/g, '<br>');
+          html += seg;
+        }
+      }
+      return html;
+    }
+
+    function copyCode(btn) {
+      const code = btn.nextElementSibling.innerText;
+      navigator.clipboard.writeText(code);
+      btn.textContent = 'Copiato!';
+      setTimeout(() => btn.textContent = 'Copia', 1200);
+    }
+
+    function appendMessage(role, html) {
+      const box = document.getElementById('messages');
+      const div = document.createElement('div');
+      div.className = `msg ${role}`;
+      div.innerHTML = html;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      return div;
+    }
+
+    function addLog(text) {
+      const list = document.getElementById('log-list');
+      const item = document.createElement('div');
+      item.className = 'log-item';
+      item.textContent = text;
+      list.appendChild(item);
+      list.scrollTop = list.scrollHeight;
+    }
+
+    function renderPlan(steps) {
+      const list = document.getElementById('plan-list');
+      if (!steps.length) {
+        list.innerHTML = '<span style="color:var(--muted)">Nessun piano attivo</span>';
+        return;
+      }
+      const icons = { pending: '○', in_progress: '◐', done: '●', skipped: '–', failed: '!' };
+      list.innerHTML = steps.map(s =>
+        `<div class="plan-item"><span>${icons[s.status] || '○'}</span><span>${escapeHtml(s.title)}</span></div>`
+      ).join('');
+    }
+
+    function handleEvent(msg) {
+      if (msg.type === 'run_start') {
+        running = true;
+        isRunningTool = false;
+        streamingBubble = null;
+        streamingRaw = '';
+        liveReasoningEl = null;
+        liveReasoningText = '';
+        streamTokens = 0;
+        phaseStartTs = Date.now();
+        lastActivityTs = Date.now();
+        switchLeftTab('live');
+        showPhase('Lettura contesto / Riflettendo...');
+        if (phaseTimer) clearInterval(phaseTimer);
+        phaseTimer = setInterval(() => showPhase(currentPhaseLabel), 1000);
+        addLogEntry('Nuova richiesta avviata — Riflettendo...', '#a371f7');
+        setJarvisState('thinking', 'Rifletto...');
+      } else if (msg.type === 'update_available') {
+        showUpdateBanner(msg.data || {});
+      } else if (msg.type === 'run_end') {
+        running = false;
+        isRunningTool = false;
+        pendingApprovalId = null;
+        streamingBubble = null;
+        streamingRaw = '';
+        clearPhase();
+        document.getElementById('status-line').textContent = 'Pronto.';
+        if (jarvisState !== 'speaking') setJarvisState('idle', 'In attesa');
+        // Auto-send next queued message if user sent one while nexxxt was busy!
+        if (queuedMessages.length && ws && ws.readyState === 1) {
+          const next = queuedMessages.shift();
+          ws.send(JSON.stringify(next));
+        }
+      } else if (msg.type === 'stream_heartbeat') {
+        lastActivityTs = Date.now();
+        isRunningTool = false;
+        streamTokens = (msg.data && msg.data.tokens) || streamTokens;
+        const p = msg.data && msg.data.phase;
+        if (p === 'thinking') showPhase('Ragionando (thinking)...');
+        else if (p === 'writing') showPhase('Scrivendo la risposta...');
+        else if (p === 'tool_call') showPhase('Preparando comando/tool...');
+        else if (p === 'reflecting') showPhase('Salvataggio memoria (Auto-Improve)...');
+      } else if (msg.type === 'reasoning_delta') {
+        lastActivityTs = Date.now();
+        streamTokens += 1;
+        if (!liveReasoningEl) {
+          const list = document.getElementById('log-list');
+          const card = document.createElement('div');
+          card.className = 'log-item';
+          card.style.borderLeftColor = '#a855f7';
+          card.innerHTML = '<strong>Pensiero live (Qwen4)</strong><div class="log-result"></div>';
+          list.appendChild(card);
+          liveReasoningEl = card.querySelector('.log-result');
+        }
+        liveReasoningText += msg.data;
+        liveReasoningEl.textContent = liveReasoningText.slice(-700);
+        document.getElementById('log-list').scrollTop = document.getElementById('log-list').scrollHeight;
+      } else if (msg.type === 'assistant_delta') {
+        lastActivityTs = Date.now();
+        streamTokens += 1;
+        if (!streamingBubble) {
+          showPhase('Scrivendo la risposta...');
+          streamingBubble = appendMessage('assistant', '');
+        }
+        streamingRaw += msg.data;
+        streamingBubble.innerHTML = renderMarkdown(streamingRaw);
+        document.getElementById('messages').scrollTop = document.getElementById('messages').scrollHeight;
+      } else if (msg.type === 'file_diff') {
+        appendDiffCard(msg.data);
+      } else if (msg.type === 'sessions_updated') {
+        renderSessionsList(msg.data);
+      } else if (msg.type === 'tool_call') {
+        isRunningTool = true;
+        lastActivityTs = Date.now();
+        streamingBubble = null;
+        streamingRaw = '';
+        const info = describeToolPhase(msg.data.name, msg.data.arguments || {});
+        showPhase(info.label);
+        addLogEntry(info.label, info.color);
+        setJarvisState('thinking', info.label.slice(0, 28));
+      } else if (msg.type === 'tool_result') {
+        isRunningTool = false;
+        lastActivityTs = Date.now();
+        const tName = (msg.data && msg.data.name) || '';
+        const tOut = String((msg.data && msg.data.output) || '').trim();
+        const preview = tOut.slice(0, 180);
+        if (preview) addLogEntry(`Risultato: ${tName}`, preview.includes('BLOCKED') || preview.includes('FAIL') ? '#f85149' : '#3fb950', preview);
+        if ((tName === 'generate_image' || tName === 'run_comfyui_workflow') && tOut.includes('saved to:')) {
+          const m = tOut.match(/saved to:\s*(.+)/i);
+          if (m && m[1]) {
+            appendMessage('assistant', renderImageCardHtml(m[1].trim()));
+          }
+        }
+        showPhase('Riflettendo sul risultato...');
+      } else if (msg.type === 'subagent_start') {
+        const mode = msg.data.read_only ? 'sola lettura' : 'operativo';
+        addLogEntry(`SUBAGENTE AVVIATO: ${msg.data.role} (${mode})`, '#a855f7');
+        showPhase(`Subagente: ${msg.data.role}...`);
+      } else if (msg.type === 'sub_tool_call') {
+        const role = (msg.data && msg.data.role) || 'Subagente';
+        const p = (msg.data && msg.data.payload) || {};
+        const info = describeToolPhase(p.name || 'tool', p.arguments || {});
+        addLogEntry(`[${role}] ${info.label}`, '#a855f7');
+      } else if (msg.type === 'subagent_done') {
+        const sum = String((msg.data && msg.data.summary) || '').trim();
+        addLogEntry(`SUBAGENTE COMPLETATO: ${msg.data.role}`, '#00ff9d', sum);
+      } else if (msg.type === 'plan_update') {
+        renderPlan(msg.data);
+      } else if (msg.type === 'token_usage') {
+        renderTokenUsage(msg.data);
+      } else if (msg.type === 'context_compact') {
+        addLog(`Auto-compact (${msg.data.mode}): ${msg.data.before} -> ${msg.data.after} tok`);
+        const lim = msg.data.limit || 131072;
+        renderTokenUsage({ used: msg.data.after, limit: lim, percent: Math.min(100, Math.round(msg.data.after * 100 / lim)) });
+      } else if (msg.type === 'assistant_message') {
+        if (streamingBubble) {
+          streamingBubble.innerHTML = renderMarkdown(msg.data);
+          streamingBubble = null;
+          streamingRaw = '';
+        } else {
+          appendMessage('assistant', renderMarkdown(msg.data));
+        }
+        clearPhase();
+        document.getElementById('status-line').textContent = 'Pronto.';
+        speakText(msg.data);
+      } else if (msg.type === 'error') {
+        const errText = String(msg.data || 'Errore sconosciuto');
+        addLogEntry('ERRORE / OSTACOLO', '#ff2a6d', errText);
+        appendMessage('assistant', `<span style="color:var(--red)"><strong>Errore:</strong> ${escapeHtml(errText)}</span>`);
+      } else if (msg.type === 'shutdown') {
+        addLogEntry('Chiusura di nexxxt in corso su richiesta dell\'utente...', '#ffbd2e');
+        document.getElementById('status-line').textContent = 'nexxxt spento.';
+        setTimeout(() => { try { window.close(); } catch (e) {} }, 1200);
+      } else if (msg.type === 'memory_updated') {
+        addLog(`Auto-improve: +${msg.data.learned} nuove lezioni salvate`);
+        renderMemoryCounts(msg.data);
+      } else if (msg.type === 'approval_request') {
+        pendingApprovalId = msg.id;
+        isRunningTool = false;
+        lastActivityTs = Date.now();
+        if (msg.name === 'propose_plan') {
+          const stepsHtml = (msg.arguments.steps || []).map((s, i) => `<li>${escapeHtml(s)}</li>`).join('');
+          const card = appendMessage('approval', `
+            <div style="font-size:15px;margin-bottom:6px;"><strong>Piano Progetto: ${escapeHtml(msg.arguments.title || '')}</strong></div>
+            <div style="font-size:13px;color:var(--muted);margin-bottom:8px;">${escapeHtml(msg.arguments.summary || '')}</div>
+            <ol style="margin:0 0 10px 18px;font-size:13px;line-height:1.6;">${stepsHtml}</ol>
+            <input type="text" class="plan-feedback" placeholder="Scrivi qui eventuali modifiche (oppure rispondi nella chat in basso)..." style="margin-bottom:8px;" />
+            <div class="row">
+              <button class="approve" onclick="respondApproval('${msg.id}', true, this)">Approva e Inizia</button>
+              <button class="danger" onclick="respondApproval('${msg.id}', false, this)">Rifiuta / Invia modifiche</button>
+            </div>
+          `);
+          card.dataset.reqId = msg.id;
+          card.scrollIntoView({ behavior: 'smooth', block: 'end' });
+          addLogEntry(`PIANO PRONTO: ${msg.arguments.title || 'Progetto'} — in attesa di approvazione`, '#ffbd2e');
+          showPhase('In attesa della tua approvazione del piano');
+          const side = document.getElementById('phase-badge-side');
+          if (side) { side.textContent = 'Attende OK'; side.style.color = '#ffbd2e'; }
+          document.getElementById('status-line').textContent = 'Piano in attesa: approva oppure scrivi le modifiche in chat!';
+          speakText('Ho preparato il piano del progetto ' + (msg.arguments.title || '') + '. Controllalo: puoi approvarlo oppure scrivermi cosa modificare.');
+        } else {
+          const preview = msg.arguments.command || msg.arguments.path || JSON.stringify(msg.arguments);
+          const card = appendMessage('approval', `
+            <div><strong>Richiesta approvazione: ${escapeHtml(msg.name)}</strong></div>
+            <pre><code>${escapeHtml(preview)}</code></pre>
+            <div class="row">
+              <button class="approve" onclick="respondApproval('${msg.id}', true, this)">Approva</button>
+              <button class="danger" onclick="respondApproval('${msg.id}', false, this)">Rifiuta</button>
+            </div>
+          `);
+          card.dataset.reqId = msg.id;
+          card.scrollIntoView({ behavior: 'smooth', block: 'end' });
+          addLogEntry(`IN ATTESA APPROVAZIONE: ${msg.name}`, '#ffbd2e', String(preview).slice(0, 180));
+          showPhase(`Attende approvazione: ${msg.name}`);
+        }
+      }
+    }
+
+    function respondApproval(id, approved, btn, explicitFeedback = null) {
+      const card = btn ? btn.closest('.msg') : document.querySelector(`.msg[data-req-id="${id}"]`);
+      const fbInput = card ? card.querySelector('.plan-feedback') : null;
+      const feedback = explicitFeedback !== null ? explicitFeedback : (fbInput ? fbInput.value.trim() : '');
+      ws.send(JSON.stringify({ type: 'approval_response', id, approved, feedback }));
+      if (pendingApprovalId === id) pendingApprovalId = null;
+      if (card) {
+        const row = card.querySelector('.row');
+        if (row) {
+          row.innerHTML = approved
+            ? '<span style="color:var(--green)">Approvato — avvio in corso...</span>'
+            : `<span style="color:var(--red)">Rifiutato${feedback ? ': ' + escapeHtml(feedback) : ' — attendi la revisione'}</span>`;
+        }
+        if (fbInput) fbInput.disabled = true;
+      }
+      if (!approved && feedback) appendMessage('user', escapeHtml(feedback));
+    }
+
+    let pendingAttachments = [];
+
+    function renderAttachments() {
+      const bar = document.getElementById('attachments-bar');
+      if (!pendingAttachments.length) {
+        bar.style.display = 'none';
+        bar.innerHTML = '';
+        return;
+      }
+      bar.style.display = 'flex';
+      bar.innerHTML = pendingAttachments.map((a, idx) =>
+        `<span class="att-chip">${escapeHtml(a.name)} <span style="color:var(--muted)">(${Math.round(a.size / 1024 * 10) / 10} KB)</span><button onclick="removeAttachment(${idx})">×</button></span>`
+      ).join('');
+    }
+
+    function removeAttachment(idx) {
+      pendingAttachments.splice(idx, 1);
+      renderAttachments();
+    }
+
+    async function handleChatFiles(fileList) {
+      if (!fileList || !fileList.length) return;
+      document.getElementById('status-line').textContent = 'Caricamento file...';
+      for (const file of fileList) {
+        const form = new FormData();
+        form.append('file', file);
+        try {
+          const res = await fetch('/api/upload', { method: 'POST', body: form });
+          const data = await res.json();
+          if (data.ok) {
+            pendingAttachments.push(data);
+            addLog(`File allegato: ${data.name} (${data.kind})`);
+          } else {
+            alert('Errore upload: ' + (data.error || file.name));
+          }
+        } catch (err) {
+          alert('Errore upload: ' + err.message);
+        }
+      }
+      document.getElementById('chat-file-input').value = '';
+      renderAttachments();
+      document.getElementById('status-line').textContent = 'Pronto.';
+    }
+
+    const msgArea = document.getElementById('messages');
+    msgArea.addEventListener('dragover', (e) => { e.preventDefault(); msgArea.classList.add('drag-over'); });
+    msgArea.addEventListener('dragleave', () => msgArea.classList.remove('drag-over'));
+    msgArea.addEventListener('drop', (e) => {
+      e.preventDefault();
+      msgArea.classList.remove('drag-over');
+      if (e.dataTransfer && e.dataTransfer.files) handleChatFiles(e.dataTransfer.files);
+    });
+
+    function sendMessage() {
+      if (!ws || ws.readyState !== 1) return;
+      const input = document.getElementById('prompt');
+      const text = input.value.trim();
+      if (!text && !pendingAttachments.length) return;
+
+      // Claude Code-style instant slash commands
+      if (text.startsWith('/') && !pendingAttachments.length) {
+        const cmd = text.split(/\s+/)[0].toLowerCase();
+        if (cmd === '/clear' || cmd === '/new') {
+          input.value = '';
+          newSession();
+          return;
+        }
+        if (cmd === '/compact') {
+          input.value = '';
+          compactNow();
+          return;
+        }
+        if (cmd === '/stop') {
+          input.value = '';
+          stopGeneration();
+          return;
+        }
+        if (cmd === '/status') {
+          input.value = '';
+          fetch('/api/status').then(r => r.json()).then(d => {
+            const tu = d.token_usage || {};
+            appendMessage('assistant',
+              `**Stato nexxxt:**\n` +
+              `- **Strata:** ${d.strata_online ? 'Online' : 'Offline'} (\`${escapeHtml(d.model || '')}\`)\n` +
+              `- **Modello Immagini:** \`${escapeHtml(d.image_model || '')}\`\n` +
+              `- **Workspace:** \`${escapeHtml(d.workspace || '')}\`\n` +
+              `- **Contesto:** ${tu.used || 0} / ${tu.limit || 131072} token (${tu.percent || 0}%)`
+            );
+          }).catch(() => {});
+          return;
+        }
+        if (cmd === '/help') {
+          input.value = '';
+          appendMessage('assistant',
+            `**Comandi rapidi (stile Claude Code):**\n` +
+            `- \`/clear\` o \`/new\` — Nuova chat pulita\n` +
+            `- \`/compact\` — Compatta subito il contesto\n` +
+            `- \`/status\` — Stato Strata, modelli, workspace e token\n` +
+            `- \`/stop\` o \`Esc\` — Ferma subito la generazione\n` +
+            `- \`Enter\` — Invia (o contrabbatti subito se sta lavorando) · \`Shift+Enter\` — A capo`
+          );
+          return;
+        }
+      }
+
+      // If a plan approval is waiting, typing in chat replies directly as rejection feedback!
+      if (pendingApprovalId) {
+        input.value = '';
+        respondApproval(pendingApprovalId, false, null, text);
+        return;
+      }
+
+      if (running) {
+        addLogEntry(`Intervento immediato — interrompo il task corrente e invio...`, '#ffbd2e');
+      }
+      input.value = '';
+
+      let userDisplay = escapeHtml(text || 'Analizza i file allegati.').replace(/\n/g, '<br>');
+      let modelPayload = text || 'Analizza attentamente i file allegati.';
+
+      if (pendingAttachments.length) {
+        const chips = pendingAttachments.map(a => `<span class="att-chip">${escapeHtml(a.name)}</span>`).join(' ');
+        userDisplay = `<div style="margin-bottom:6px;display:flex;flex-wrap:wrap;gap:4px;">${chips}</div>` + userDisplay;
+
+        const blocks = pendingAttachments.map(a => {
+          const header = `[Attached File: ${a.name} | path: ${a.path} | type: ${a.kind} | mime: ${a.mime} | size: ${a.size} bytes]`;
+          if (a.preview) return `${header}\n${a.preview}`;
+          return `${header}\n(Binary file — inspect via run_command/Python if needed.)`;
+        });
+        modelPayload = blocks.join('\n\n') + '\n\nUser request:\n' + modelPayload;
+        pendingAttachments = [];
+        renderAttachments();
+      }
+
+      appendMessage('user', userDisplay);
+      ws.send(JSON.stringify({ type: 'chat', message: modelPayload, display: text || 'Analizza i file allegati.' }));
+    }
+
+    async function stopGeneration() {
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'stop' }));
+      try { await fetch('/api/stop', { method: 'POST' }); } catch (e) {}
+      running = false;
+      isRunningTool = false;
+      pendingApprovalId = null;
+      clearPhase();
+      addLogEntry('Stop inviato dall\'utente', '#ff2a6d');
+      document.getElementById('status-line').textContent = 'Fermato.';
+      if (queuedMessages.length && ws && ws.readyState === 1) {
+        const next = queuedMessages.shift();
+        setTimeout(() => ws.send(JSON.stringify(next)), 150);
+      }
+    }
+
+    function appendDiffCard(info) {
+      const box = document.getElementById('messages');
+      const card = document.createElement('div');
+      card.className = 'diff-card';
+      const formatted = (info.diff || '').split('\n').map(line => {
+        if (line.startsWith('+') && !line.startsWith('+++')) return `<span class="diff-add">${escapeHtml(line)}</span>`;
+        if (line.startsWith('-') && !line.startsWith('---')) return `<span class="diff-del">${escapeHtml(line)}</span>`;
+        if (line.startsWith('@@') || line.startsWith('---') || line.startsWith('+++')) return `<span class="diff-hdr">${escapeHtml(line)}</span>`;
+        return escapeHtml(line) + '\n';
+      }).join('');
+      const badge = info.created ? 'NUOVO FILE' : 'MODIFICATO';
+      card.innerHTML = `
+        <div class="diff-header">
+          <span><strong>${badge}:</strong> ${escapeHtml(info.display_path)}</span>
+          <button class="danger" onclick="undoCheckpoint('${info.id}', this)">Annulla (Undo)</button>
+        </div>
+        <div class="diff-body">${formatted || '(nessuna differenza testuale)'}</div>
+      `;
+      box.appendChild(card);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function undoCheckpoint(id, btn) {
+      const res = await fetch('/api/checkpoints/undo', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ checkpoint_id: id })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        btn.textContent = 'Annullato';
+        btn.disabled = true;
+        addLog('Undo completato: ' + data.path);
+      } else {
+        alert(data.error || 'Errore Undo');
+      }
+    }
+
+    async function refreshSessions(renderHistory = false) {
+      try {
+        const res = await fetch('/api/sessions');
+        const data = await res.json();
+        activeSessionId = data.active_id;
+        renderSessionsList(data.sessions || []);
+        if (renderHistory && data.active_ui_messages && data.active_ui_messages.length) {
+          renderUiHistory(data.active_ui_messages);
+          if (data.active_plan) renderPlan(data.active_plan);
+        }
+      } catch (e) {}
+    }
+
+    function renderSessionsList(items) {
+      const box = document.getElementById('sessions-list');
+      if (!box) return;
+      if (!items.length) {
+        box.innerHTML = '<span style="color:var(--muted)">Nessuna chat salvata</span>';
+        return;
+      }
+      box.innerHTML = items.map(s => `
+        <div class="log-item" style="display:flex;align-items:center;justify-content:space-between;gap:4px;border-left-color:${s.id === activeSessionId ? 'var(--green)' : 'var(--border)'};">
+          <span onclick="loadSession('${s.id}')" style="cursor:pointer;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(s.title)}">${escapeHtml(s.title)}</span>
+          <button onclick="deleteSession('${s.id}')" style="padding:1px 5px;font-size:10px;">×</button>
+        </div>
+      `).join('');
+    }
+
+    function renderUiHistory(list) {
+      const box = document.getElementById('messages');
+      box.innerHTML = '';
+      if (!list.length) {
+        box.innerHTML = '<div class="msg assistant"><strong>nexxxt pronto.</strong> Inizia una nuova chat.</div>';
+        return;
+      }
+      for (const m of list) {
+        if (m.role === 'user') appendMessage('user', escapeHtml(m.text || '').replace(/\n/g, '<br>'));
+        else appendMessage('assistant', renderMarkdown(m.text || ''));
+      }
+    }
+
+    async function newSession() {
+      const res = await fetch('/api/sessions/new', { method: 'POST' });
+      const data = await res.json();
+      activeSessionId = data.active_id;
+      renderSessionsList(data.sessions || []);
+      renderUiHistory([]);
+      document.getElementById('log-list').innerHTML = '';
+      renderPlan([]);
+    }
+
+    async function loadSession(id) {
+      const res = await fetch('/api/sessions/load', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ session_id: id })
+      });
+      const data = await res.json();
+      if (!data.ok) return;
+      activeSessionId = data.active_id;
+      document.getElementById('workspace-input').value = data.workspace;
+      renderSessionsList(data.sessions || []);
+      renderUiHistory(data.ui_messages || []);
+      renderPlan(data.plan || []);
+    }
+
+    async function deleteSession(id) {
+      const res = await fetch('/api/sessions/delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ session_id: id })
+      });
+      const data = await res.json();
+      activeSessionId = data.active_id;
+      renderSessionsList(data.sessions || []);
+      if (id === activeSessionId) refreshSessions(true);
+    }
+
+    async function applyWorkspace() {
+      const val = document.getElementById('workspace-input').value.trim();
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ workspace: val })
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        addLogEntry('ERRORE WORKSPACE', '#ff2a6d', data.error);
+        alert(data.error);
+      } else {
+        const wsBadge = document.getElementById('active-ws-badge');
+        if (wsBadge) wsBadge.textContent = data.workspace;
+        addLogEntry('Workspace attivo aggiornato', '#00ff9d', data.workspace);
+      }
+    }
+
+    let hfDownloadTimer = null;
+
+    function _formatBytesMB(bytes) {
+      return (Math.max(0, bytes || 0) / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    async function pollImageDownloadStatus() {
+      const wrap = document.getElementById('hf-img-progress-wrap');
+      const bar = document.getElementById('hf-img-progress-bar');
+      const pctEl = document.getElementById('hf-img-pct');
+      const bytesEl = document.getElementById('hf-img-bytes');
+      const st = document.getElementById('hf-img-status');
+      const inp = document.getElementById('image-model-input');
+      try {
+        const res = await fetch('/api/hf/image-models/download/status');
+        const d = await res.json();
+        if (d.running || d.done) {
+          if (wrap) wrap.style.display = 'block';
+          const pct = Math.max(0, Math.min(100, d.percent || 0));
+          if (bar) {
+            bar.style.width = pct + '%';
+            bar.style.background = d.ok
+              ? 'var(--green)'
+              : (d.done && !d.ok ? 'var(--red)' : 'linear-gradient(90deg,var(--accent),var(--green))');
+          }
+          if (pctEl) pctEl.textContent = `${pct}% (${d.phase || 'idle'})`;
+          if (bytesEl) {
+            const spd = d.speed_mb_s ? ` · ${d.speed_mb_s} MB/s` : '';
+            bytesEl.textContent = d.total_bytes
+              ? `${_formatBytesMB(d.downloaded_bytes)} / ${_formatBytesMB(d.total_bytes)}${spd}`
+              : `${_formatBytesMB(d.downloaded_bytes)}${spd}`;
+          }
+          if (st) {
+            st.style.color = d.ok ? 'var(--green)' : (d.done && !d.ok ? 'var(--red)' : 'var(--yellow)');
+            st.textContent = d.ok
+              ? `✅ Modello scaricato e configurato (${d.kind}): ${d.image_model}`
+              : (d.message || d.error || 'In corso...');
+          }
+        }
+        if (d.done) {
+          if (hfDownloadTimer) { clearInterval(hfDownloadTimer); hfDownloadTimer = null; }
+          if (d.ok) {
+            if (inp) inp.value = d.image_model;
+            addLogEntry(`✅ Modello immagini pronto e configurato: ${d.image_model}`, '#3fb950');
+            refreshStatus();
+          } else if (d.error) {
+            addLogEntry(`Errore download modello immagini: ${d.error}`, '#ff2a6d');
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function saveImageToFolder(imgPath, btn) {
+      const statusEl = btn && btn.parentElement ? btn.parentElement.querySelector('.save-img-status') : null;
+      if (statusEl) { statusEl.style.color = 'var(--yellow)'; statusEl.textContent = 'Seleziona cartella...'; }
+      try {
+        const res = await fetch('/api/save-file-as', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: imgPath }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          if (statusEl) { statusEl.style.color = 'var(--green)'; statusEl.textContent = `Salvata in: ${data.saved_to}`; }
+          addLogEntry(`Immagine salvata in: ${data.saved_to}`, '#3fb950');
+        } else if (data.cancelled) {
+          if (statusEl) statusEl.textContent = '';
+        } else if (statusEl) {
+          statusEl.style.color = 'var(--red)';
+          statusEl.textContent = data.error || 'Errore salvataggio';
+        }
+      } catch (e) {
+        if (statusEl) { statusEl.style.color = 'var(--red)'; statusEl.textContent = 'Errore di rete'; }
+      }
+    }
+
+    async function downloadAndUseImageModel(modelOverride) {
+      const inp = document.getElementById('image-model-input');
+      const wrap = document.getElementById('hf-img-progress-wrap');
+      const st = document.getElementById('hf-img-status');
+      const val = (modelOverride || (inp ? inp.value : '')).trim();
+      if (!val) return;
+      if (inp) inp.value = val;
+      if (wrap) wrap.style.display = 'block';
+      if (st) { st.style.color = 'var(--yellow)'; st.textContent = `Avvio download da Hugging Face: ${val}...`; }
+      addLogEntry(`Avvio download modello immagini da Hugging Face: ${val}`, '#ffbd2e');
+      try {
+        const res = await fetch('/api/hf/image-models/download', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ repo: val }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          if (st) { st.style.color = 'var(--red)'; st.textContent = `Errore: ${data.error || 'avvio fallito'}`; }
+          return;
+        }
+        if (hfDownloadTimer) clearInterval(hfDownloadTimer);
+        await pollImageDownloadStatus();
+        hfDownloadTimer = setInterval(pollImageDownloadStatus, 800);
+      } catch (e) {
+        if (st) { st.style.color = 'var(--red)'; st.textContent = 'Errore di rete durante avvio download.'; }
+      }
+    }
+
+    async function searchHfImageModels() {
+      const q = (document.getElementById('hf-img-query')?.value || 'Qwen-Image').trim();
+      const box = document.getElementById('hf-img-results');
+      if (!box) return;
+      box.innerHTML = '<div style="font-size:11px;color:var(--muted);">Ricerca su Hugging Face...</div>';
+      try {
+        const res = await fetch(`/api/hf/image-models?query=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        if (!data.ok || !data.items.length) {
+          box.innerHTML = `<div style="font-size:11px;color:var(--muted);">${escapeHtml(data.error || 'Nessun modello trovato.')}</div>`;
+          return;
+        }
+        box.innerHTML = data.items.map(it => `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:rgba(10,14,26,0.7);">
+            <div style="min-width:0;flex:1;">
+              <a href="${escapeHtml(it.url)}" target="_blank" style="color:var(--accent);font-size:11px;font-weight:600;text-decoration:none;word-break:break-all;">${escapeHtml(it.id)}</a>
+              <div style="font-size:10px;color:var(--muted);">↓ ${it.downloads} · ♥ ${it.likes}</div>
+            </div>
+            <button onclick="downloadAndUseImageModel('${escapeHtml(it.id)}')" style="padding:4px 8px;font-size:11px;">Scarica &amp; Usa</button>
+          </div>
+        `).join('');
+      } catch (e) {
+        box.innerHTML = '<div style="font-size:11px;color:var(--red);">Errore ricerca HF.</div>';
+      }
+    }
+
+    async function browseWorkspace() {
+      const res = await fetch('/api/browse', { method: 'POST' });
+      const data = await res.json();
+      if (data.ok) {
+        document.getElementById('workspace-input').value = data.workspace;
+        const wsBadge = document.getElementById('active-ws-badge');
+        if (wsBadge) wsBadge.textContent = data.workspace;
+        addLogEntry('Workspace attivo aggiornato', '#00ff9d', data.workspace);
+      }
+    }
+
+    async function toggleAuto() {
+      const val = document.getElementById('auto-toggle').checked;
+      await fetch('/api/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ auto_approve: val })
+      });
+    }
+
+    function renderTokenUsage(u) {
+      const usedK = (u.used / 1000).toFixed(1);
+      const limitK = Math.round(u.limit / 1000);
+      document.getElementById('ctx-label').textContent = `${usedK}k / ${limitK}k`;
+      const bar = document.getElementById('ctx-bar');
+      bar.style.width = `${u.percent}%`;
+      bar.style.background = u.percent >= 88 ? 'var(--red)' : (u.percent >= 70 ? 'var(--yellow)' : 'var(--green)');
+    }
+
+    async function compactNow() {
+      const res = await fetch('/api/compact', { method: 'POST' });
+      const data = await res.json();
+      if (data.token_usage) renderTokenUsage(data.token_usage);
+      addLog(data.compacted ? `Compact manuale: ${data.before} -> ${data.after} tok` : 'Contesto gia compatto');
+    }
+
+    async function resetChat() {
+      await fetch('/api/reset', { method: 'POST' });
+      document.getElementById('messages').innerHTML = '<div class="msg assistant">Nuova conversazione avviata.</div>';
+      document.getElementById('log-list').innerHTML = '';
+      renderPlan([]);
+      renderTokenUsage({ used: 0, limit: 131072, percent: 0 });
+    }
+
+    document.getElementById('prompt').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && running) {
+        e.preventDefault();
+        stopGeneration();
+      }
+    });
+
+    async function refreshExtensions() {
+      try {
+        const res = await fetch('/api/extensions');
+        renderExtensions(await res.json());
+      } catch (e) {}
+    }
+
+    function renderExtensions(data) {
+      const box = document.getElementById('ext-list');
+      const items = [];
+      for (const p of (data.plugins || [])) {
+        const badge = p.kind === 'claude' ? 'Claude' : 'Nativo';
+        items.push(`<div class="log-item" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex:1;min-width:0;">
+            <input type="checkbox" ${p.enabled ? 'checked' : ''} onchange="toggleExt('plugin','${p.id}',this.checked)" />
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(p.description)}">${escapeHtml(p.name)}</span>
+            <span style="font-size:10px;color:var(--accent);">${badge}</span>
+          </label>
+          <button onclick="removeExt('plugin','${p.id}')" style="padding:1px 5px;font-size:10px;">×</button>
+        </div>`);
+      }
+      for (const s of (data.skills || [])) {
+        items.push(`<div class="log-item" style="display:flex;align-items:center;justify-content:space-between;gap:6px;border-left-color:var(--green);">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex:1;min-width:0;">
+            <input type="checkbox" ${s.enabled ? 'checked' : ''} onchange="toggleExt('skill','${s.id}',this.checked)" />
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(s.description)}">${escapeHtml(s.name)}</span>
+          </label>
+          <button onclick="removeExt('skill','${s.id}')" style="padding:1px 5px;font-size:10px;">×</button>
+        </div>`);
+      }
+      box.innerHTML = items.length ? items.join('') : '<span style="color:var(--muted)">Nessuna skill o plugin</span>';
+    }
+
+    async function browseExtension() {
+      const res = await fetch('/api/extensions/browse', { method: 'POST' });
+      const data = await res.json();
+      if (data.ok) { renderExtensions(data); addLog('Estensione importata'); }
+      else if (!data.cancelled && data.error) alert(data.error);
+    }
+
+    async function uploadExtension(input) {
+      if (!input.files || !input.files[0]) return;
+      const form = new FormData();
+      form.append('file', input.files[0]);
+      const res = await fetch('/api/extensions/upload', { method: 'POST', body: form });
+      const data = await res.json();
+      input.value = '';
+      if (data.ok) { renderExtensions(data); addLog('Estensione caricata'); }
+      else if (data.error) alert(data.error);
+    }
+
+    async function toggleExt(itemType, id, enabled) {
+      const res = await fetch('/api/extensions/toggle', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ item_type: itemType, id, enabled })
+      });
+      renderExtensions(await res.json());
+    }
+
+    async function removeExt(itemType, id) {
+      const res = await fetch('/api/extensions/remove', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ item_type: itemType, id })
+      });
+      renderExtensions(await res.json());
+    }
+
+    async function refreshMemory() {
+      try {
+        const res = await fetch('/api/memory');
+        const data = await res.json();
+        renderMemoryCounts(data);
+        return data;
+      } catch (e) { return null; }
+    }
+
+    function renderMemoryCounts(data) {
+      const g = (data.global_lessons || []).length;
+      const p = (data.project_lessons || []).length;
+      const el = document.getElementById('mem-counts');
+      if (el) el.textContent = `Globale: ${g} · Progetto: ${p}`;
+    }
+
+    async function openMemoryModal() {
+      document.getElementById('mem-modal').classList.add('open');
+      const data = await refreshMemory();
+      if (data) renderMemoryModal(data);
+    }
+
+    function closeMemoryModal() {
+      document.getElementById('mem-modal').classList.remove('open');
+    }
+
+    function renderMemoryModal(data) {
+      renderMemoryCounts(data);
+      const box = document.getElementById('mem-body');
+      const rows = [];
+      (data.project_lessons || []).forEach((it, idx) => {
+        rows.push(`<div class="gh-item"><div><span style="font-size:10px;color:var(--green);">PROGETTO</span><div style="font-size:13px;">${escapeHtml(it.text)}</div></div><button onclick="deleteMemory('project',${idx})">×</button></div>`);
+      });
+      (data.global_lessons || []).forEach((it, idx) => {
+        rows.push(`<div class="gh-item"><div><span style="font-size:10px;color:var(--accent);">GLOBALE · ${escapeHtml(it.source || 'auto')}</span><div style="font-size:13px;">${escapeHtml(it.text)}</div></div><button onclick="deleteMemory('global',${idx})">×</button></div>`);
+      });
+      box.innerHTML = rows.length ? rows.join('') : '<div style="color:var(--muted);font-size:13px;">Nessuna lezione memorizzata ancora. nexxxt imparerà man mano che lavora!</div>';
+    }
+
+    async function addMemoryManual() {
+      const input = document.getElementById('mem-input');
+      const lesson = input.value.trim();
+      const scope = document.getElementById('mem-scope').value;
+      if (!lesson) return;
+      input.value = '';
+      const res = await fetch('/api/memory/add', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ lesson, scope })
+      });
+      renderMemoryModal(await res.json());
+    }
+
+    async function deleteMemory(scope, index) {
+      const res = await fetch('/api/memory/delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ scope, index })
+      });
+      renderMemoryModal(await res.json());
+    }
+
+    function openGitHubModal() {
+      document.getElementById('gh-modal').classList.add('open');
+      if (!document.getElementById('gh-results').children.length) searchGitHub();
+    }
+
+    function closeGitHubModal() {
+      document.getElementById('gh-modal').classList.remove('open');
+    }
+
+    async function searchGitHub() {
+      const query = document.getElementById('gh-search-query').value.trim();
+      const category = document.getElementById('gh-category').value;
+      const status = document.getElementById('gh-status');
+      const box = document.getElementById('gh-results');
+      status.textContent = 'Ricerca su GitHub...';
+      box.innerHTML = '';
+      try {
+        const res = await fetch('/api/github/search', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ query, category })
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          status.textContent = 'Errore: ' + (data.error || 'ricerca fallita');
+          return;
+        }
+        status.textContent = `${data.items.length} risultati trovati (${data.source === 'gh' ? 'GitHub CLI autenticato' : 'GitHub API'})`;
+        box.innerHTML = data.items.map(it => `
+          <div class="gh-item">
+            <div style="min-width:0;">
+              <div style="font-weight:600;font-size:13px;">${escapeHtml(it.repo)} <span style="color:var(--yellow);font-size:11px;">★ ${it.stars}</span></div>
+              <div style="color:var(--muted);font-size:12px;margin-top:2px;">${escapeHtml((it.description || '').slice(0, 140))}</div>
+            </div>
+            <button class="primary" onclick="installGitHubRepo('${escapeHtml(it.repo)}')">Installa</button>
+          </div>
+        `).join('');
+      } catch (err) {
+        status.textContent = 'Errore: ' + err.message;
+      }
+    }
+
+    function installFromInput() {
+      const val = document.getElementById('gh-direct-repo').value.trim();
+      if (val) installGitHubRepo(val);
+    }
+
+    async function installGitHubRepo(repo) {
+      const status = document.getElementById('gh-status');
+      status.textContent = `Installazione di ${repo} in corso...`;
+      try {
+        const res = await fetch('/api/github/install', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ repo })
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          status.textContent = 'Errore: ' + (data.error || 'installazione fallita');
+          return;
+        }
+        renderExtensions(data);
+        const parts = [];
+        if (data.installed_plugins && data.installed_plugins.length) parts.push(`Plugin: ${data.installed_plugins.join(', ')}`);
+        if (data.installed_skills && data.installed_skills.length) parts.push(`Skills: ${data.installed_skills.join(', ')}`);
+        if (data.installed_mcps && data.installed_mcps.length) parts.push(`MCP: ${data.installed_mcps.join(', ')}`);
+        const summary = parts.join(' | ') || 'Installato';
+        status.textContent = `Installato da ${data.repo}: ${summary}`;
+        addLog(`GitHub install: ${summary}`);
+      } catch (err) {
+        status.textContent = 'Errore: ' + err.message;
+      }
+    }
+
+    // --- JARVIS FACE & VOICE CORE ---
+    let jarvisState = 'idle'; // idle | listening | thinking | speaking
+    let jarvisAngle = 0;
+    let recognition = null;
+    let isListening = false;
+    let micLevel = 0;
+    let speakLevel = 0;
+    let audioCtx = null;
+    let analyser = null;
+    let ttsAudioCtx = null;
+    let ttsAnalyser = null;
+    let currentAudio = null;
+    let currentAudioUrl = null;
+    let micStream = null;
+
+    function setJarvisState(state, label) {
+      jarvisState = state;
+      const el = document.getElementById('jarvis-state');
+      const dot = document.getElementById('jarvis-dot');
+      if (el) el.textContent = label || state;
+      const colors = { idle: '#3fb950', listening: '#f85149', thinking: '#d29922', speaking: '#58a6ff' };
+      if (dot) dot.style.background = colors[state] || '#3fb950';
+    }
+
+    function stripForSpeech(md) {
+      return md
+        .replace(/```[\s\S]*?```/g, ' Ho preparato il codice nella chat. ')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/[*_#>~\-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function splitIntoSpeechChunks(text, maxLen = 420) {
+      const sentences = text.match(/[^.!?\n]+[.!?\n]*/g) || [text];
+      const chunks = [];
+      let current = '';
+      for (const s of sentences) {
+        const piece = s.trim();
+        if (!piece) continue;
+        if ((current + ' ' + piece).trim().length > maxLen && current) {
+          chunks.push(current.trim());
+          current = piece;
+        } else {
+          current = (current ? current + ' ' : '') + piece;
+        }
+      }
+      if (current.trim()) chunks.push(current.trim());
+      return chunks;
+    }
+
+    let ttsQueue = [];
+    let ttsCancelToken = 0;
+    let ttsAutoplayBlocked = false;
+
+    async function unlockAudio() {
+      try {
+        if (!ttsAudioCtx) ttsAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (ttsAudioCtx.state === 'suspended') await ttsAudioCtx.resume();
+      } catch (e) {}
+    }
+
+    function testVoice() {
+      unlockAudio();
+      speakText('Ciao! Sono nexxxt, ti sento forte e chiaro.');
+    }
+
+    async function playTtsChunk(chunk, voice, token) {
+      if (token !== ttsCancelToken) return false;
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: chunk, voice })
+      });
+      if (!res.ok) throw new Error('TTS HTTP ' + res.status);
+      if (token !== ttsCancelToken) return false;
+      const blob = await res.blob();
+      if (token !== ttsCancelToken) return false;
+      currentAudioUrl = URL.createObjectURL(blob);
+      const audio = new Audio(currentAudioUrl);
+      currentAudio = audio;
+
+      try {
+        if (!ttsAudioCtx) ttsAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = ttsAudioCtx.createMediaElementSource(audio);
+        ttsAnalyser = ttsAudioCtx.createAnalyser();
+        ttsAnalyser.fftSize = 64;
+        src.connect(ttsAnalyser);
+        ttsAnalyser.connect(ttsAudioCtx.destination);
+      } catch (e) {}
+
+      return new Promise((resolve) => {
+        audio.onplay = () => { if (token === ttsCancelToken) setJarvisState('speaking', 'Sto parlando...'); };
+        audio.onended = () => {
+          if (currentAudioUrl) { try { URL.revokeObjectURL(currentAudioUrl); } catch (e) {} currentAudioUrl = null; }
+          currentAudio = null;
+          resolve(token === ttsCancelToken);
+        };
+        audio.onerror = () => resolve(false);
+        audio.play().catch((err) => {
+          if (err && err.name === 'NotAllowedError') ttsAutoplayBlocked = true;
+          resolve(false);
+        });
+      });
+    }
+
+    async function speakText(text) {
+      const enabled = document.getElementById('tts-toggle').checked;
+      if (!enabled) return;
+      const clean = stripForSpeech(text);
+      if (!clean) return;
+      stopSpeaking();
+      ttsAutoplayBlocked = false;
+      const myToken = ++ttsCancelToken;
+      const voice = document.getElementById('voice-select').value || 'it-IT-ElsaNeural';
+      ttsQueue = splitIntoSpeechChunks(clean, 420);
+      try {
+        await unlockAudio();
+        setJarvisState('thinking', 'Genero voce...');
+        for (let i = 0; i < ttsQueue.length; i++) {
+          if (myToken !== ttsCancelToken) return;
+          const ok = await playTtsChunk(ttsQueue[i], voice, myToken);
+          if (!ok || myToken !== ttsCancelToken) return;
+        }
+        ttsQueue = [];
+        ttsAnalyser = null;
+        if (!running && !isListening) setJarvisState('idle', 'In attesa');
+        if (document.getElementById('handsfree-toggle').checked && !isListening && !running) {
+          setTimeout(() => { if (!running && !isListening) startListening(); }, 350);
+        }
+      } catch (err) {
+        addLog('Fallback TTS browser: ' + err.message);
+        if ('speechSynthesis' in window) {
+          const utter = new SpeechSynthesisUtterance(clean);
+          utter.lang = 'it-IT';
+          utter.onstart = () => setJarvisState('speaking', 'Sto parlando...');
+          utter.onend = () => {
+            setJarvisState('idle', 'In attesa');
+            if (document.getElementById('handsfree-toggle').checked && !isListening && !running) {
+              setTimeout(() => startListening(), 350);
+            }
+          };
+          window.speechSynthesis.speak(utter);
+        } else {
+          setJarvisState('idle', 'In attesa');
+        }
+      }
+    }
+
+    function stopSpeaking() {
+      ttsCancelToken += 1;
+      ttsQueue = [];
+      if (currentAudio) {
+        try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (e) {}
+        currentAudio = null;
+      }
+      if (currentAudioUrl) {
+        try { URL.revokeObjectURL(currentAudioUrl); } catch (e) {}
+        currentAudioUrl = null;
+      }
+      ttsAnalyser = null;
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      if (!running && !isListening) setJarvisState('idle', 'In attesa');
+    }
+
+    async function startMicAnalyser() {
+      try {
+        if (!micStream) {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          const src = audioCtx.createMediaStreamSource(micStream);
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 64;
+          src.connect(analyser);
+        }
+      } catch (e) {}
+    }
+
+    async function startListening() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        document.getElementById('jarvis-transcript').textContent =
+          'Riconoscimento vocale non supportato qui. Apri in Edge o Chrome.';
+        return;
+      }
+      await unlockAudio();
+      stopSpeaking();
+      await startMicAnalyser();
+      recognition = new SR();
+      recognition.lang = 'it-IT';
+      recognition.interimResults = true;
+      recognition.continuous = false;
+      isListening = true;
+      const btn = document.getElementById('mic-btn');
+      btn.textContent = 'Ascolto... (clicca per stop)';
+      btn.classList.add('listening');
+      setJarvisState('listening', 'Ti ascolto...');
+      document.getElementById('jarvis-transcript').textContent = 'Parla ora...';
+
+      let finalTranscript = '';
+      recognition.onresult = (event) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const t = event.results[i][0].transcript;
+          if (event.results[i].isFinal) finalTranscript += t + ' ';
+          else interim += t;
+        }
+        document.getElementById('jarvis-transcript').textContent = (finalTranscript + interim).trim() || 'Parla ora...';
+      };
+      recognition.onerror = (event) => {
+        const code = event.error || 'errore';
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          document.getElementById('jarvis-transcript').textContent = 'Permesso microfono negato: abilitalo nelle impostazioni del browser.';
+        } else if (code === 'no-speech') {
+          document.getElementById('jarvis-transcript').textContent = 'Nessuna voce rilevata. Riprova.';
+        } else if (code === 'network') {
+          document.getElementById('jarvis-transcript').textContent = 'Errore rete riconoscimento vocale.';
+        } else {
+          document.getElementById('jarvis-transcript').textContent = 'Errore microfono: ' + code;
+        }
+        stopListening(false);
+      };
+      recognition.onend = () => {
+        const text = finalTranscript.trim();
+        stopListening(false);
+        if (text && !running && ws && ws.readyState === 1) {
+          document.getElementById('jarvis-transcript').textContent = 'Hai detto: "' + text + '"';
+          appendMessage('user', escapeHtml(text));
+          ws.send(JSON.stringify({ type: 'chat', message: text, display: text }));
+        }
+      };
+      try {
+        recognition.start();
+      } catch (err) {
+        document.getElementById('jarvis-transcript').textContent = 'Impossibile avviare il microfono: ' + err.message;
+        stopListening(false);
+      }
+    }
+
+    function stopListening(abort = true) {
+      isListening = false;
+      const btn = document.getElementById('mic-btn');
+      btn.textContent = 'Parla';
+      btn.classList.remove('listening');
+      if (recognition && abort) {
+        try { recognition.abort(); } catch (e) {}
+      }
+      if (!running && jarvisState === 'listening') setJarvisState('idle', 'In attesa');
+    }
+
+    function toggleMic() {
+      if (isListening) stopListening(true);
+      else startListening();
+    }
+
+    function drawJarvisFace() {
+      const canvas = document.getElementById('jarvis-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      const cx = w / 2, cy = h / 2;
+      ctx.clearRect(0, 0, w, h);
+
+      if (analyser && isListening) {
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        analyser.getByteFrequencyData(data);
+        const avg = data.reduce((a, b) => a + b, 0) / Math.max(1, data.length);
+        micLevel = micLevel * 0.7 + (avg / 255) * 0.3;
+      } else {
+        micLevel *= 0.85;
+      }
+
+      if (ttsAnalyser && jarvisState === 'speaking') {
+        const data = new Uint8Array(ttsAnalyser.frequencyBinCount);
+        ttsAnalyser.getByteFrequencyData(data);
+        const avg = data.reduce((a, b) => a + b, 0) / Math.max(1, data.length);
+        speakLevel = speakLevel * 0.6 + (avg / 255) * 0.4;
+      } else {
+        speakLevel *= 0.85;
+      }
+
+      const now = performance.now() / 1000;
+      const palette = {
+        idle: [63, 185, 255],
+        listening: [248, 95, 85],
+        thinking: [255, 196, 65],
+        speaking: [90, 175, 255],
+      }[jarvisState] || [63, 185, 255];
+      const rgb = palette.join(',');
+
+      const speed = jarvisState === 'thinking' ? 2.4 : (jarvisState === 'speaking' ? 1.6 : 0.45);
+      jarvisAngle += 0.015 * speed;
+
+      const pulse =
+        jarvisState === 'listening' ? micLevel * 28 :
+        jarvisState === 'speaking' ? speakLevel * 32 + Math.sin(now * 9) * 3 :
+        jarvisState === 'thinking' ? Math.sin(now * 5) * 6 :
+        Math.sin(now * 1.8) * 3.5;
+
+      // Outer arc segments
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(jarvisAngle);
+      for (let i = 0; i < 6; i++) {
+        const a0 = i * (Math.PI / 3) + 0.12;
+        const a1 = a0 + 0.62;
+        ctx.beginPath();
+        ctx.arc(0, 0, 92 + pulse * 0.4, a0, a1);
+        ctx.strokeStyle = `rgba(${rgb}, 0.55)`;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Counter-rotating dashed ring
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-jarvisAngle * 1.35);
+      ctx.setLineDash([8, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 72 + pulse * 0.3, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${rgb}, 0.45)`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+
+      // Inner speaking/listening wave ring
+      ctx.beginPath();
+      const spikes = 48;
+      for (let i = 0; i <= spikes; i++) {
+        const ang = (i / spikes) * Math.PI * 2;
+        const wave = jarvisState === 'speaking'
+          ? Math.sin(ang * 8 + now * 16) * (6 + Math.sin(now * 9) * 4)
+          : jarvisState === 'listening'
+            ? Math.sin(ang * 6 + now * 10) * (micLevel * 18)
+            : 0;
+        const r = 48 + pulse * 0.25 + wave;
+        const x = cx + Math.cos(ang) * r;
+        const y = cy + Math.sin(ang) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = `rgba(${rgb}, 0.85)`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Core glow
+      const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 42 + pulse * 0.35);
+      grad.addColorStop(0, `rgba(255,255,255,0.95)`);
+      grad.addColorStop(0.35, `rgba(${rgb},0.85)`);
+      grad.addColorStop(1, `rgba(${rgb},0.0)`);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 42 + pulse * 0.35, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      requestAnimationFrame(drawJarvisFace);
+    }
+    requestAnimationFrame(drawJarvisFace);
+
+    // --- DRAGGABLE & BUTTON RESIZABLE SIDEBARS (persisted in localStorage) ---
+    function setPanelWidth(side, widthPx) {
+      const root = document.documentElement;
+      const minW = side === 'left' ? 280 : 240;
+      const maxW = Math.floor(window.innerWidth * (side === 'left' ? 0.65 : 0.45));
+      const clamped = Math.max(minW, Math.min(maxW, Math.round(widthPx)));
+      root.style.setProperty(side === 'left' ? '--left-w' : '--right-w', clamped + 'px');
+      try { localStorage.setItem(side === 'left' ? 'nexxxt_left_w' : 'nexxxt_right_w', String(clamped)); } catch (e) {}
+    }
+
+    function nudgePanel(side, delta) {
+      const cssVar = side === 'left' ? '--left-w' : '--right-w';
+      const fallback = side === 'left' ? 520 : 320;
+      const current = parseInt(getComputedStyle(document.documentElement).getPropertyValue(cssVar) || String(fallback), 10) || fallback;
+      setPanelWidth(side, current + delta);
+    }
+
+    (function initResizers() {
+      try {
+        const savedLeft = parseInt(localStorage.getItem('nexxxt_left_w') || '520', 10);
+        const savedRight = parseInt(localStorage.getItem('nexxxt_right_w') || '320', 10);
+        if (savedLeft >= 280) setPanelWidth('left', savedLeft);
+        if (savedRight >= 240) setPanelWidth('right', savedRight);
+      } catch (e) {}
+
+      function attachResizer(id, side) {
+        const handle = document.getElementById(id);
+        if (!handle) return;
+        let dragging = false;
+
+        handle.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          dragging = true;
+          handle.setPointerCapture(e.pointerId);
+          handle.classList.add('dragging');
+          document.body.style.cursor = 'col-resize';
+          document.body.style.userSelect = 'none';
+        });
+
+        handle.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          const w = side === 'left' ? e.clientX : (window.innerWidth - e.clientX);
+          setPanelWidth(side, w);
+        });
+
+        const stopDrag = (e) => {
+          if (!dragging) return;
+          dragging = false;
+          try { handle.releasePointerCapture(e.pointerId); } catch (err) {}
+          handle.classList.remove('dragging');
+          document.body.style.cursor = '';
+          document.body.style.userSelect = '';
+        };
+        handle.addEventListener('pointerup', stopDrag);
+        handle.addEventListener('pointercancel', stopDrag);
+
+        handle.addEventListener('dblclick', () => {
+          setPanelWidth(side, side === 'left' ? 520 : 320);
+        });
+      }
+
+      attachResizer('resizer-left', 'left');
+      attachResizer('resizer-right', 'right');
+    })();
+
+    async function greetUserOnStartup() {
+      try {
+        if (sessionStorage.getItem('nexxxt_greeted')) return;
+        sessionStorage.setItem('nexxxt_greeted', '1');
+        let userName = '';
+        try {
+          const st = await fetch('/api/status').then(r => r.json());
+          userName = String(st.user_name || '').trim();
+        } catch (e) {}
+        const h = new Date().getHours();
+        const saluto = h < 12 ? 'Buongiorno' : (h < 18 ? 'Buon pomeriggio' : 'Buonasera');
+        const namePart = userName ? ` ${userName}` : '';
+        const greeting = `${saluto}${namePart}! Sono nexxxt, il tuo assistente virtuale. Dimmi pure su cosa lavoriamo oggi.`;
+        appendMessage('assistant', `<div class="role">nexxxt</div><div>${greeting}</div>`);
+        await speakText(greeting);
+        if (ttsAutoplayBlocked) {
+          let spoken = false;
+          const retryGreeting = async () => {
+            if (spoken) return;
+            spoken = true;
+            window.removeEventListener('pointerdown', retryGreeting);
+            window.removeEventListener('keydown', retryGreeting);
+            await unlockAudio();
+            await speakText(greeting);
+          };
+          window.addEventListener('pointerdown', retryGreeting, { once: true });
+          window.addEventListener('keydown', retryGreeting, { once: true });
+        }
+      } catch (e) {}
+    }
+
+    let onboardingPollTimer = null;
+    let wizardDlPollTimer = null;
+
+    function openOnboardingModal() {
+      const m = document.getElementById('onboarding-modal');
+      if (m) m.classList.add('show');
+      refreshOnboardingStatus();
+    }
+
+    function closeOnboardingModal() {
+      const m = document.getElementById('onboarding-modal');
+      if (m) m.classList.remove('show');
+      if (onboardingPollTimer) { clearInterval(onboardingPollTimer); onboardingPollTimer = null; }
+      if (wizardDlPollTimer) { clearInterval(wizardDlPollTimer); wizardDlPollTimer = null; }
+    }
+
+    async function refreshOnboardingStatus() {
+      try {
+        const d = await fetch('/api/setup/status').then(r => r.json());
+        const nameEl = document.getElementById('wiz-user-name');
+        if (nameEl && !nameEl.value && d.user_name) nameEl.value = d.user_name;
+
+        const imgRepoEl = document.getElementById('wiz-img-repo');
+        if (imgRepoEl && !imgRepoEl.value && d.image_model) imgRepoEl.value = d.image_model;
+
+        const sBadge = document.getElementById('wiz-strata-badge');
+        if (sBadge) {
+          if (d.strata_online) { sBadge.className = 'badge online'; sBadge.textContent = 'Online'; }
+          else if (d.strata_installed) { sBadge.className = 'badge idle'; sBadge.textContent = 'Installato (Offline)'; }
+          else { sBadge.className = 'badge offline'; sBadge.textContent = 'Non rilevato'; }
+        }
+
+        const envOk = d.image_venv_ready && d.comfyui_ready;
+        const eBadge = document.getElementById('wiz-env-badge');
+        if (eBadge) {
+          eBadge.className = 'badge ' + (envOk ? 'online' : 'offline');
+          eBadge.textContent = envOk ? 'Pronto' : 'Da installare';
+        }
+
+        const envInstall = d.env_install || {};
+        const logBox = document.getElementById('wiz-env-log');
+        if (logBox && (envInstall.running || (envInstall.log && envInstall.log.length))) {
+          logBox.style.display = 'block';
+          logBox.textContent = (envInstall.log || []).join('\n') + (envInstall.error ? `\nERRORE: ${envInstall.error}` : '');
+          logBox.scrollTop = logBox.scrollHeight;
+        }
+        if (envInstall.running && !onboardingPollTimer) {
+          onboardingPollTimer = setInterval(refreshOnboardingStatus, 1500);
+        } else if (!envInstall.running && onboardingPollTimer) {
+          clearInterval(onboardingPollTimer);
+          onboardingPollTimer = null;
+        }
+
+        const mBadge = document.getElementById('wiz-model-badge');
+        if (mBadge) {
+          mBadge.className = 'badge ' + (d.image_models_ready ? 'online' : 'offline');
+          mBadge.textContent = d.image_models_ready ? 'Presente' : 'Da scaricare';
+        }
+      } catch (e) {}
+    }
+
+    async function checkSetupOnBoot() {
+      try {
+        if (sessionStorage.getItem('nexxxt_onboarding_dismissed')) return;
+        const d = await fetch('/api/setup/status').then(r => r.json());
+        if (d.needs_onboarding) openOnboardingModal();
+      } catch (e) {}
+    }
+
+    async function startStrataFromWizard() {
+      const btn = document.getElementById('wiz-strata-btn');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/api/setup/start-strata', { method: 'POST' }).then(r => r.json());
+        if (!res.ok) alert(res.error || 'Impossibile avviare Strata.');
+        setTimeout(() => { refreshOnboardingStatus(); refreshStatus(); }, 2500);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function installImageEnvFromWizard() {
+      const btn = document.getElementById('wiz-env-btn');
+      if (btn) btn.disabled = true;
+      try {
+        await fetch('/api/setup/install-image-env', { method: 'POST' });
+        refreshOnboardingStatus();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function downloadImageModelFromWizard() {
+      const repo = (document.getElementById('wiz-img-repo').value || '').trim() || 'Noctaluna/Noct-Q-Uncensored-Qwen-Image-2.1';
+      const btn = document.getElementById('wiz-dl-btn');
+      if (btn) btn.disabled = true;
+      await fetch('/api/hf/image-models/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ repo })
+      });
+      const pollDl = async () => {
+        try {
+          const st = await fetch('/api/hf/image-models/download/status').then(r => r.json());
+          const wrap = document.getElementById('wiz-dl-bar-wrap');
+          const bar = document.getElementById('wiz-dl-bar');
+          const msg = document.getElementById('wiz-dl-msg');
+          if (wrap && bar && msg) {
+            wrap.style.display = 'block';
+            bar.style.width = `${st.percent || 0}%`;
+            msg.textContent = st.error ? `Errore: ${st.error}` : (st.message || `${st.percent || 0}%`);
+          }
+          if (!st.running) {
+            if (wizardDlPollTimer) { clearInterval(wizardDlPollTimer); wizardDlPollTimer = null; }
+            if (btn) btn.disabled = false;
+            refreshOnboardingStatus();
+          }
+        } catch (e) {}
+      };
+      pollDl();
+      if (!wizardDlPollTimer) wizardDlPollTimer = setInterval(pollDl, 1000);
+    }
+
+    async function completeOnboarding(markDone) {
+      const userName = (document.getElementById('wiz-user-name').value || '').trim();
+      await fetch('/api/setup/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_name: userName || null, onboarding_completed: Boolean(markDone) })
+      });
+      sessionStorage.setItem('nexxxt_onboarding_dismissed', '1');
+      closeOnboardingModal();
+      refreshStatus();
+    }
+
+    function showUpdateBanner(upd) {
+      const banner = document.getElementById('update-banner');
+      const txt = document.getElementById('update-banner-text');
+      if (!banner || !txt) return;
+      const msg = upd.commit_message ? ` (${upd.remote_short}: ${upd.commit_message})` : '';
+      txt.textContent = `Aggiornamento disponibile${msg}`;
+      banner.classList.add('show');
+    }
+
+    async function checkUpdatesNow(notifyIfLatest = false) {
+      const btn = document.getElementById('btn-check-updates');
+      if (btn) btn.textContent = '...';
+      try {
+        const res = await fetch('/api/update/check').then(r => r.json());
+        if (res.ok && res.update_available) {
+          showUpdateBanner(res);
+        } else if (notifyIfLatest) {
+          addLogEntry(res.message || 'Nessun aggiornamento disponibile.', '#8b949e');
+        }
+      } catch (e) {
+      } finally {
+        if (btn) btn.textContent = 'Aggiorna';
+      }
+    }
+
+    async function applyUpdateNow() {
+      const btn = document.getElementById('update-apply-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Aggiorno...'; }
+      try {
+        const res = await fetch('/api/update/apply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        }).then(r => r.json());
+        if (res.ok && res.updated) {
+          document.getElementById('update-banner-text').textContent = res.message || 'Riavvio in corso...';
+          await fetch('/api/update/restart', { method: 'POST' });
+          setTimeout(() => location.reload(), 2800);
+        } else {
+          alert(res.message || 'Aggiornamento non riuscito.');
+          if (btn) { btn.disabled = false; btn.textContent = 'Aggiorna ora'; }
+        }
+      } catch (e) {
+        if (btn) { btn.disabled = false; btn.textContent = 'Aggiorna ora'; }
+      }
+    }
+
+    connectWS();
+    setInterval(refreshStatus, 5000);
+    setTimeout(greetUserOnStartup, 450);
+    setTimeout(checkSetupOnBoot, 650);
+    setTimeout(() => checkUpdatesNow(false), 3000);
+  </script>
+
+  <div id="onboarding-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Configurazione iniziale nexxxt">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div style="font-size:16px;font-weight:700;">Benvenuto in NEXXXT — Configurazione Iniziale</div>
+          <div style="font-size:12px;color:var(--muted);">Installa i modelli e gli ambienti necessari per lavorare subito senza errori.</div>
+        </div>
+        <button onclick="closeOnboardingModal()" style="padding:4px 10px;">Chiudi</button>
+      </div>
+
+      <div class="setup-step">
+        <div class="setup-step-head"><span>1. Il tuo nome (opzionale)</span></div>
+        <input id="wiz-user-name" type="text" placeholder="Es. Marco, Siky..." style="padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);" />
+      </div>
+
+      <div class="setup-step">
+        <div class="setup-step-head">
+          <span>2. Motore LLM Locale (Strata · <code>qwen4-35b-a3b-gsq-rco-iq3_xxs-abliterated</code>)</span>
+          <span id="wiz-strata-badge" class="badge offline">Verifica...</span>
+        </div>
+        <div style="font-size:12px;color:var(--muted);">Modello obbligatorio: <b>Qwen4-35B-A3B Abliterated</b> (context 128k) su Strata porta 8080.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="wiz-strata-btn" class="primary" onclick="startStrataFromWizard()">Avvia Strata</button>
+          <button onclick="refreshOnboardingStatus()">Ricontrolla</button>
+        </div>
+      </div>
+
+      <div class="setup-step">
+        <div class="setup-step-head">
+          <span>3. Ambiente Generazione Immagini (ComfyUI + PyTorch CUDA)</span>
+          <span id="wiz-env-badge" class="badge offline">Verifica...</span>
+        </div>
+        <div style="font-size:12px;color:var(--muted);">Crea <code>.venv-image</code>, clona ComfyUI e installa i nodi GGUF/CUDA in un click.</div>
+        <div style="display:flex;gap:8px;">
+          <button id="wiz-env-btn" class="primary" onclick="installImageEnvFromWizard()">Installa Ambiente Immagini</button>
+        </div>
+        <pre id="wiz-env-log" class="setup-log"></pre>
+      </div>
+
+      <div class="setup-step">
+        <div class="setup-step-head">
+          <span>4. Modello Immagini Esatto (Noct-Q Qwen-Image-2.1 Uncensored)</span>
+          <span id="wiz-model-badge" class="badge offline">Verifica...</span>
+        </div>
+        <div style="font-size:11px;color:var(--muted);">Scarica esattamente: <code>NoctQ_V4_int8_convrot.safetensors</code> + <code>qwen3vl_8b_w4a8.safetensors</code> + <code>qwen_image_2.1_vae_bf16.safetensors</code>.</div>
+        <div style="display:flex;gap:8px;">
+          <input id="wiz-img-repo" type="text" value="Noctaluna/Noct-Q-Uncensored-Qwen-Image-2.1" readonly style="flex:1;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--muted);" />
+          <button id="wiz-dl-btn" class="primary" onclick="downloadImageModelFromWizard()">Scarica Modelli Esatti</button>
+        </div>
+        <div id="wiz-dl-bar-wrap" style="display:none;height:7px;background:rgba(255,255,255,0.08);border-radius:999px;overflow:hidden;">
+          <div id="wiz-dl-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#8b5cf6,#3fb950);transition:width 0.25s;"></div>
+        </div>
+        <div id="wiz-dl-msg" style="font-size:11px;color:var(--muted);"></div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">
+        <button onclick="completeOnboarding(false)">Salta per ora</button>
+        <button class="primary" onclick="completeOnboarding(true)">Completa e inizia a lavorare</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

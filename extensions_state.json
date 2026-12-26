@@ -1,0 +1,15 @@
+{
+  "enabled_skills": [
+    "audio-plugin-dsp-juce",
+    "audio-plugin-validators/check-codesign",
+    "audio-plugin-validators/validate-pluginval",
+    "clean-code",
+    "craft-anything",
+    "qwen-svg-code",
+    "software-architecture",
+    "systematic-debugging",
+    "test-driven-development",
+    "verification-before-completion"
+  ],
+  "disabled_plugins": []
+}
