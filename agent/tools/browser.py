@@ -1,9 +1,28 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 from agent.config import AgentConfig
+
+_PUBLISH_CLICK_RE = re.compile(
+    r"\b(pubblica|publish|post|programma|schedule|invia|submit|condividi|share|delete|elimina)\b",
+    re.IGNORECASE,
+)
+
+
+def needs_browser_account_approval(name: str, args: dict[str, Any]) -> str | None:
+    """Return an approval reason when a browser action enters an account or publishes content."""
+    if name == "browser_request_login":
+        site = str(args.get("url", "") or args.get("site", "")).strip()
+        reason = str(args.get("reason", "accesso all'account")).strip()
+        return f"Permesso d'ingresso su {site or 'account web'}: {reason}"
+    if name == "browser_click":
+        target = str(args.get("selector_or_text", "")).strip()
+        if _PUBLISH_CLICK_RE.search(target):
+            return f"Conferma pubblicazione/invio definitivo sull'account ('{target}')"
+    return None
 
 
 class BrowserSession:
@@ -60,14 +79,16 @@ class BrowserSession:
             text = page.evaluate("() => (document.body ? document.body.innerText : '').slice(0, 4000)")
             elements = page.evaluate(
                 """() => {
-                    const els = Array.from(document.querySelectorAll('a, button, input, textarea, select'));
-                    return els.slice(0, 40).map((el, i) => {
+                    const els = Array.from(document.querySelectorAll('a, button, input, textarea, select, [contenteditable="true"], [role="button"], [role="textbox"]'));
+                    return els.slice(0, 60).map((el, i) => {
                         const tag = el.tagName.toLowerCase();
                         const id = el.id ? '#' + el.id : '';
                         const name = el.getAttribute('name') ? `[name="${el.getAttribute('name')}"]` : '';
-                        const placeholder = el.getAttribute('placeholder') || '';
+                        const type = el.getAttribute('type') ? `[type="${el.getAttribute('type')}"]` : '';
+                        const ce = el.getAttribute('contenteditable') === 'true' ? '[contenteditable="true"]' : '';
+                        const placeholder = el.getAttribute('placeholder') || el.getAttribute('aria-label') || '';
                         const label = (el.innerText || el.value || placeholder || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
-                        return `${i + 1}. <${tag}${id}${name}> ${label}`;
+                        return `${i + 1}. <${tag}${id}${name}${type}${ce}> ${label}`;
                     });
                 }"""
             )
@@ -94,13 +115,49 @@ class BrowserSession:
             page = self._ensure_page()
             loc = page.locator(selector).first
             loc.click(timeout=5000)
-            loc.fill(text, timeout=5000)
+            try:
+                loc.fill(text, timeout=4000)
+            except Exception:
+                # Fallback for React/Draft.js contenteditable editors (e.g. TikTok Studio caption)
+                page.keyboard.press("Control+A")
+                page.keyboard.press("Backspace")
+                page.keyboard.insert_text(text)
             if press_enter:
-                loc.press("Enter")
+                page.keyboard.press("Enter")
                 page.wait_for_timeout(1000)
             return f"Typed into '{selector}' (press_enter={press_enter}). URL: {page.url}"
         except Exception as exc:
             return f"Error typing into '{selector}': {exc}"
+
+    def wait(self, seconds: float = 2.0) -> str:
+        try:
+            page = self._ensure_page()
+            ms = max(200, min(int(float(seconds) * 1000), 30000))
+            page.wait_for_timeout(ms)
+            return f"Waited {ms / 1000:.1f}s. Current URL: {page.url}"
+        except Exception as exc:
+            return f"Error waiting: {exc}"
+
+    def request_login(self, url: str, reason: str = "") -> str:
+        """Open/focus the visible browser on `url` after user granted entry permission."""
+        try:
+            if url and not url.startswith(("http://", "https://")):
+                url = "https://" + url
+            page = self._ensure_page()
+            if url:
+                page.goto(url, wait_until="domcontentloaded", timeout=30000)
+            try:
+                page.bring_to_front()
+            except Exception:
+                pass
+            return (
+                f"Entry permission granted and browser ready on: {page.url}\n"
+                f"Title: {page.title()}\n"
+                f"Reason: {reason or 'account access'}\n"
+                "Call `browser_snapshot` next to inspect the logged-in state."
+            )
+        except Exception as exc:
+            return f"Error opening account page '{url}': {exc}"
 
     def screenshot(self, config: AgentConfig, path: str = "browser_screenshot.png") -> str:
         try:
@@ -226,6 +283,37 @@ def get_browser_schemas() -> list[dict[str, Any]]:
                         },
                     },
                     "required": ["selector", "file_path"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "browser_wait",
+                "description": "Wait for a number of seconds (0.2-30) on the current browser page (e.g. while a video uploads).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "seconds": {"type": "number", "description": "Seconds to wait (default 3)."}
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "browser_request_login",
+                "description": (
+                    "Ask the user for explicit entry permission (and let them log in / solve 2FA or CAPTCHA in the visible browser window) "
+                    "before accessing or publishing on their personal account (TikTok, YouTube, Instagram, X, etc.)."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "url": {"type": "string", "description": "Account or upload URL to open (e.g. https://www.tiktok.com/tiktokstudio/upload)."},
+                        "reason": {"type": "string", "description": "Clear explanation of what you are about to do on the user's account."},
+                    },
+                    "required": ["url", "reason"],
                 },
             },
         },

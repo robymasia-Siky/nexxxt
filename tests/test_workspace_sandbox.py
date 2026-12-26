@@ -60,6 +60,21 @@ class TestSystemSafetyApproval(unittest.TestCase):
         self.assertEqual(len(asked), 1)
         self.assertIn("OPERAZIONE DI SISTEMA", asked[0])
 
+    def test_browser_account_entry_and_publish_require_explicit_approval(self) -> None:
+        asked: list[str] = []
+
+        def deny(name: str, args: dict) -> tuple[bool, str]:
+            asked.append(name)
+            return False, "No"
+
+        reg = ToolRegistry(config=self.config, plan_state=PlanState(), confirm_callback=deny)
+        res_login = reg.execute("browser_request_login", {"url": "https://www.tiktok.com/tiktokstudio/upload", "reason": "Pubblicare video"})
+        self.assertIn("Cancelled by user", res_login)
+
+        res_pub = reg.execute("browser_click", {"selector_or_text": "Pubblica"})
+        self.assertIn("Cancelled by user", res_pub)
+        self.assertEqual(len(asked), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

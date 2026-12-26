@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from agent.config import AgentConfig
-from agent.tools.browser import BrowserSession, get_browser_schemas
+from agent.tools.browser import BrowserSession, get_browser_schemas, needs_browser_account_approval
 from agent.tools.desktop import (
     desktop_screenshot,
     focus_window,
@@ -84,7 +84,8 @@ class ToolRegistry:
         self.memory = memory
         self.checkpoints = checkpoints
         self.on_event = on_event or (lambda _k, _d: None)
-        self.browser = BrowserSession(profile_dir=config.workspace / ".nexxxt_browser_profile")
+        profile_root = Path(__file__).resolve().parent.parent.parent / ".nexxxt_browser_profile"
+        self.browser = BrowserSession(profile_dir=profile_root)
 
     def schemas(self) -> list[dict[str, Any]]:
         fs = get_filesystem_schemas()
@@ -136,6 +137,10 @@ class ToolRegistry:
                 repo = str(args.get("repo", "")).strip()
                 why = str(args.get("reason", "")).strip()
                 risk_reason = f"Scarica e installa skill/plugin da GitHub: {repo}" + (f" ({why})" if why else "")
+            else:
+                browser_reason = needs_browser_account_approval(name, args)
+                if browser_reason is not None:
+                    risk_reason = browser_reason
 
             if risk_reason is not None:
                 decision = self.confirm_callback(
@@ -247,6 +252,13 @@ class ToolRegistry:
                 self.config,
                 selector=args["selector"],
                 file_path=args["file_path"],
+            )
+        if name == "browser_wait":
+            return self.browser.wait(seconds=float(args.get("seconds", 3.0)))
+        if name == "browser_request_login":
+            return self.browser.request_login(
+                url=str(args.get("url", "")),
+                reason=str(args.get("reason", "")),
             )
         if name == "browser_close":
             return self.browser.close()
