@@ -2533,8 +2533,9 @@
         } catch (e) {}
         const h = new Date().getHours();
         const saluto = h < 12 ? 'Buongiorno' : (h < 18 ? 'Buon pomeriggio' : 'Buonasera');
-        const namePart = userName ? ` ${userName}` : '';
-        const greeting = `${saluto}${namePart}! Sono nexxxt, il tuo assistente virtuale. Dimmi pure su cosa lavoriamo oggi.`;
+        const greeting = userName
+          ? `${saluto} ${userName}! Sono nexxxt, il tuo assistente virtuale. Dimmi pure su cosa lavoriamo oggi.`
+          : `${saluto}! Sono nexxxt, il tuo assistente virtuale. Come ti chiami? Scrivimi o dimmi il tuo nome così lo imparerò per sempre!`;
         appendMessage('assistant', `<div class="role">nexxxt</div><div>${greeting}</div>`);
         await speakText(greeting);
         if (ttsAutoplayBlocked) {
@@ -2686,6 +2687,11 @@
       sessionStorage.setItem('nexxxt_onboarding_dismissed', '1');
       closeOnboardingModal();
       refreshStatus();
+      if (userName) {
+        const welcome = `Piacere di conoscerti ${userName}! Ho salvato il tuo nome e da ora ti chiamerò sempre così.`;
+        appendMessage('assistant', `<div class="role">nexxxt</div><div>${welcome}</div>`);
+        speakText(welcome);
+      }
     }
 
     function showUpdateBanner(upd) {
@@ -2754,7 +2760,7 @@
 
       <div class="setup-step">
         <div class="setup-step-head"><span>1. Il tuo nome (opzionale)</span></div>
-        <input id="wiz-user-name" type="text" placeholder="Es. Marco, Siky..." style="padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);" />
+        <input id="wiz-user-name" type="text" placeholder="Es. Marco, Giulia, Alex..." style="padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);" />
       </div>
 
       <div class="setup-step">
