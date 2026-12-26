@@ -27,8 +27,11 @@ NEXXXT nasce per trasformare un PC con **8 GB di VRAM** (es. RTX 4060) in una wo
 - **Safety Gate Intelligente**: lavora liberamente nelle cartelle di progetto dell'utente, richiedendo conferma esplicita solo per operazioni critiche sul sistema Windows.
 - **VRAM Handoff Automatico (Strata ⇄ ComfyUI)**: quando chiedi un'immagine, NEXXXT mette in pausa Strata (`:8080`), avvia ComfyUI headless (`:8188`), mostra la **percentuale e gli step in tempo reale** accanto allo stato di Strata, salva l'immagine in chat con pulsanti `Scarica` e `Salva in cartella...`, e riavvia Strata automaticamente.
 - **Voice Core Neurale**: sintesi vocale **Elsa Neural (`it-IT-ElsaNeural`)** con visualizzatore audio reattivo, input microfono e saluto vocale personalizzato all'avvio.
+- **Browser Autonomo & Pubblicazione Social (con Permesso d'Ingresso)**: apre Edge/Chrome visibile con profilo persistente, chiede sempre il **permesso d'ingresso** (`browser_request_login`) prima di entrare sui tuoi account (TikTok, YouTube, Instagram, X...) e la **conferma finale** prima di pubblicare o programmare post, supportando upload video/file ed editor `contenteditable`.
 - **Onboarding Wizard 1-Click**: al primo avvio verifica cosa manca e installa automaticamente l'ambiente CUDA/ComfyUI e gli **stessi identici modelli** usati in produzione.
 - **Aggiornamenti in Tempo Reale**: watcher GitHub integrato che notifica via WebSocket ogni nuovo commit su `main` e aggiorna l'app con riavvio automatico preservando sessioni, memoria e modelli.
+
+> 🎬 **Video Promo TikTok (9:16 con voce Elsa Neural + musica epica):** [Guarda / Scarica `nexxxt_tiktok.mp4`](docs/assets/nexxxt_tiktok.mp4)
 
 ---
 
@@ -86,8 +89,14 @@ Ogni installazione di NEXXXT utilizza esattamente questi modelli per garantire l
 
 ---
 
-## Installazione Rapida (Windows)
+## Installazione Rapida (Windows & macOS)
 
+### Opzione 1 — Release 1-Click (Consigliata)
+Scarica l'ultima release da **[GitHub Releases (`v0.1.0`)](https://github.com/robymasia-Siky/nexxxt/releases/tag/v0.1.0)**:
+- **Windows**: scarica `nexxxt-v0.1.0-windows.zip`, estrai e fai doppio clic su `START-NEXXXT.bat`.
+- **macOS**: scarica `nexxxt-v0.1.0-macos.tar.gz`, estrai e fai doppio clic su `START-NEXXXT.command`.
+
+### Opzione 2 — Da Git
 ```powershell
 git clone https://github.com/robymasia-Siky/nexxxt.git
 cd nexxxt
