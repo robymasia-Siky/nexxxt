@@ -2731,7 +2731,15 @@
         if (res.ok && res.updated) {
           document.getElementById('update-banner-text').textContent = res.message || 'Riavvio in corso...';
           await fetch('/api/update/restart', { method: 'POST' });
-          setTimeout(() => location.reload(), 2800);
+          const waitBackOnline = async (attempts = 0) => {
+            if (attempts > 25) { location.reload(); return; }
+            try {
+              const r = await fetch('/api/status', { cache: 'no-store' });
+              if (r.ok && attempts >= 2) { location.reload(); return; }
+            } catch (e) {}
+            setTimeout(() => waitBackOnline(attempts + 1), 600);
+          };
+          setTimeout(() => waitBackOnline(0), 1200);
         } else {
           alert(res.message || 'Aggiornamento non riuscito.');
           if (btn) { btn.disabled = false; btn.textContent = 'Aggiorna ora'; }

@@ -384,8 +384,42 @@ def get_setup_diagnostics(root_dir: Path, config: AgentConfig, strata_online: bo
     }
 
 
-def restart_current_process() -> None:
-    """Spawn a fresh `qwen4-app` process and terminate the current one."""
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen([sys.executable, "-m", "agent.web_app"], creationflags=creationflags)
+def restart_current_process(root_dir: Path | None = None) -> None:
+    """Spawn a delayed fresh `qwen4-app` process (after port 8765 is freed) and exit current one."""
+    base_dir = root_dir or Path(__file__).resolve().parent.parent
+    log_dir = base_dir / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = log_dir / "web_restart.log"
+    py = sys.executable
+
+    if os.name == "nt":
+        ps_cmd = (
+            f"Start-Sleep -Milliseconds 1500; "
+            f"& '{py}' -m agent.web_app *>> '{log_file}'"
+        )
+        creationflags = (
+            getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+            | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        )
+        subprocess.Popen(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", ps_cmd],
+            cwd=str(base_dir),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            creationflags=creationflags,
+        )
+    else:
+        sh_cmd = f"sleep 1.5 && '{py}' -m agent.web_app >> '{log_file}' 2>&1"
+        subprocess.Popen(
+            ["bash", "-lc", sh_cmd],
+            cwd=str(base_dir),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            start_new_session=True,
+        )
     os._exit(0)

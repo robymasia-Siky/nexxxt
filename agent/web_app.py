@@ -956,7 +956,7 @@ def create_app(initial_config: AgentConfig | None = None) -> FastAPI:
         def _delayed_restart() -> None:
             import time
             time.sleep(0.5)
-            restart_current_process()
+            restart_current_process(root_dir)
         threading.Thread(target=_delayed_restart, daemon=True).start()
         return {"ok": True, "restarting": True}
 
