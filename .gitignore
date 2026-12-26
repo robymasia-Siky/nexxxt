@@ -25,6 +25,11 @@ memory/
 *.webp
 *.wav
 *.mp3
+!docs/assets/
+!docs/assets/*.png
+!docs/assets/*.jpg
+!docs/assets/*.gif
+!docs/assets/*.mp4
 
 # Heavy Local AI Models & ComfyUI Installation (auto-installed via Onboarding Wizard)
 ComfyUI/

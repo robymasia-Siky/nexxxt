@@ -1,24 +1,92 @@
+<div align="center">
+
 # NEXXXT — Dark Neural Studio
 
-Agente AI autonomo locale per coding, automazione e generazione immagini, alimentato da **Qwen4-35B-A3B Abliterated** (via **Strata**) e **Qwen-Image-2.1 Uncensored** (via **ComfyUI**), con interfaccia web live, assistente vocale neurale (**Elsa Neural**) e auto-aggiornamento in tempo reale da GitHub.
+**Agente AI autonomo locale per Coding, Automazione & Generazione Immagini Uncensored**  
+*Powered by Qwen4-35B-A3B Abliterated (Strata) · Qwen-Image-2.1 Uncensored (ComfyUI) · Voice Core (Elsa Neural)*
 
-## Caratteristiche principali
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![LLM](https://img.shields.io/badge/LLM-Qwen4--35B--A3B%20Abliterated-8b5cf6?style=for-the-badge)](https://github.com/robymasia-Siky/nexxxt)
+[![Image Gen](https://img.shields.io/badge/Image-Noct--Q%20Qwen--Image--2.1-3fb950?style=for-the-badge)](https://huggingface.co/Noctaluna/Noct-Q-Uncensored-Qwen-Image-2.1)
+[![Context](https://img.shields.io/badge/Context-128K%20Tokens-f78166?style=for-the-badge)](https://github.com/robymasia-Siky/nexxxt)
+[![Auto Update](https://img.shields.io/badge/Updates-Real--Time%20GitHub-0969da?style=for-the-badge&logo=github)](https://github.com/robymasia-Siky/nexxxt)
 
-- **Coding Agent autonomo**: contesto 128K, subagenti paralleli, verifica automatica, anti-loop, auto-riparazione e approvazione di sicurezza su comandi di sistema.
-- **Generazione Immagini locale (VRAM handoff automatico)**: mette in pausa Strata (`:8080`), avvia ComfyUI headless (`:8188`) con barra di avanzamento e percentuale in tempo reale, poi riavvia Strata automaticamente.
-- **Assistente Vocale Neurale**: sintesi vocale Edge TTS (`it-IT-ElsaNeural`), riconoscimento vocale e saluto personalizzato all'avvio.
-- **Onboarding guidato al primo avvio**: rileva cosa manca sul PC dell'utente e installa in 1 click ambiente ComfyUI/CUDA e i modelli esatti.
-- **Aggiornamenti in tempo reale da GitHub**: rileva automaticamente nuovi commit su `robymasia-Siky/nexxxt` e aggiorna l'app con riavvio automatico preservando sessioni, memoria e modelli.
+<br/>
 
-## Modelli utilizzati
+<img src="docs/assets/demo-live.gif" alt="NEXXXT Dark Neural Studio — Demo Live" width="100%" />
 
-- **LLM Locale (Strata)**: `qwen4-35b-a3b-gsq-rco-iq3_xxs-abliterated` (`http://127.0.0.1:8080/v1`, context `131072`)
-- **Generazione Immagini (ComfyUI)**:
-  - UNET: `NoctQ_V4_int8_convrot.safetensors` (`Noctaluna/Noct-Q-Uncensored-Qwen-Image-2.1`)
-  - Text Encoder: `qwen3vl_8b_w4a8.safetensors` (`Comfy-Org/Qwen-Image-2.1`)
-  - VAE: `qwen_image_2.1_vae_bf16.safetensors` (`Comfy-Org/Qwen-Image-2.1`)
+</div>
 
-## Installazione e Avvio
+---
+
+## Cosa rende unico NEXXXT
+
+NEXXXT nasce per trasformare un PC con **8 GB di VRAM** (es. RTX 4060) in una workstation AI completa, autonoma e senza censure, con un'interfaccia stile IDE/Studio a 3 colonne ridimensionabili, voce neurale integrata e controllo totale in locale.
+
+- **Coding Agent Autonomo (128K Context)**: pianificazione, lettura/scrittura/modifica file, esecuzione comandi, subagenti paralleli, verifica automatica, anti-loop e auto-riparazione su errori.
+- **Safety Gate Intelligente**: lavora liberamente nelle cartelle di progetto dell'utente, richiedendo conferma esplicita solo per operazioni critiche sul sistema Windows.
+- **VRAM Handoff Automatico (Strata ⇄ ComfyUI)**: quando chiedi un'immagine, NEXXXT mette in pausa Strata (`:8080`), avvia ComfyUI headless (`:8188`), mostra la **percentuale e gli step in tempo reale** accanto allo stato di Strata, salva l'immagine in chat con pulsanti `Scarica` e `Salva in cartella...`, e riavvia Strata automaticamente.
+- **Voice Core Neurale**: sintesi vocale **Elsa Neural (`it-IT-ElsaNeural`)** con visualizzatore audio reattivo, input microfono e saluto vocale personalizzato all'avvio.
+- **Onboarding Wizard 1-Click**: al primo avvio verifica cosa manca e installa automaticamente l'ambiente CUDA/ComfyUI e gli **stessi identici modelli** usati in produzione.
+- **Aggiornamenti in Tempo Reale**: watcher GitHub integrato che notifica via WebSocket ogni nuovo commit su `main` e aggiorna l'app con riavvio automatico preservando sessioni, memoria e modelli.
+
+---
+
+## Galleria Live
+
+### Interfaccia Principale — Dark Neural Studio
+<img src="docs/assets/hero-studio.png" alt="NEXXXT Main Studio" width="100%" />
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <b>Wizard Configurazione Iniziale (1-Click)</b><br/><br/>
+      <img src="docs/assets/onboarding-wizard.png" alt="Onboarding Wizard" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <b>Pannello Strumenti, Skill, Plugin &amp; Memoria</b><br/><br/>
+      <img src="docs/assets/tools-setup.png" alt="Strumenti e Setup" width="100%" />
+    </td>
+  </tr>
+</table>
+
+### Output Reale — Generazione Locale `Noct-Q Qwen-Image-2.1`
+<div align="center">
+  <img src="docs/assets/noctq_sample.png" alt="Output reale generato in locale con Noct-Q Qwen-Image-2.1" width="460" />
+  <br/>
+  <sub><i>Generato in locale su RTX 4060 (8 GB VRAM) con <code>NoctQ_V4_int8_convrot.safetensors</code> (1024×1024, 30 step)</i></sub>
+</div>
+
+---
+
+## Architettura & VRAM Handoff
+
+```mermaid
+flowchart LR
+    UI["Browser UI (NEXXXT Studio :8765)"] <-->|WebSocket + REST| API["FastAPI Core + Agent Loop"]
+    API -->|Coding & Reasoning 128K| STRATA["Strata Server (:8080)<br/>Qwen4-35B-A3B Abliterated"]
+    API -->|Auto-Pause Strata & Start| COMFY["ComfyUI Headless (:8188)<br/>Noct-Q Qwen-Image-2.1"]
+    COMFY -->|WS Progress %| API
+    API -->|Watcher 120s + ZIP/Git Pull| GH["GitHub (robymasia-Siky/nexxxt)"]
+```
+
+---
+
+## Stack & Modelli Esatti
+
+Ogni installazione di NEXXXT utilizza esattamente questi modelli per garantire la stessa qualità e compatibilità:
+
+| Componente | Modello / File Esatto | Percorso / Porta |
+|---|---|---|
+| **LLM Locale (Strata)** | `qwen4-35b-a3b-gsq-rco-iq3_xxs-abliterated` (`131072` ctx) | `http://127.0.0.1:8080/v1` |
+| **Image UNET (ComfyUI)** | `NoctQ_V4_int8_convrot.safetensors` ([Noct-Q V4](https://huggingface.co/Noctaluna/Noct-Q-Uncensored-Qwen-Image-2.1)) | `ComfyUI/models/unet/` |
+| **Image Text Encoder** | `qwen3vl_8b_w4a8.safetensors` ([Comfy-Org](https://huggingface.co/Comfy-Org/Qwen-Image-2.1)) | `ComfyUI/models/text_encoders/` |
+| **Image VAE** | `qwen_image_2.1_vae_bf16.safetensors` ([Comfy-Org](https://huggingface.co/Comfy-Org/Qwen-Image-2.1)) | `ComfyUI/models/vae/` |
+| **Voce Neurale (Default)** | `it-IT-ElsaNeural` (Edge TTS) | Integrato |
+
+---
+
+## Installazione Rapida (Windows)
 
 ```powershell
 git clone https://github.com/robymasia-Siky/nexxxt.git
@@ -27,4 +95,15 @@ uv sync
 uv run qwen4-app
 ```
 
-Apri `http://127.0.0.1:8765` nel browser: al primo avvio si aprirà la finestra di **Configurazione Iniziale** per completare l'installazione dei modelli e dell'ambiente immagini.
+1. Apri **`http://127.0.0.1:8765`** nel browser.
+2. Al primo avvio si aprirà automaticamente la finestra **Configurazione Iniziale** per:
+   - inserire il tuo nome (usato dal saluto vocale),
+   - avviare/verificare **Strata** (`qwen4-35b-a3b-gsq-rco-iq3_xxs-abliterated`),
+   - installare in 1 click `.venv-image` + **ComfyUI** + **PyTorch CUDA 12.8** + **ComfyUI-GGUF**,
+   - scaricare automaticamente tutti e 3 i file esatti di **Noct-Q Qwen-Image-2.1**.
+
+---
+
+## Aggiornamenti in Tempo Reale
+
+Quando vengono pubblicate modifiche su `main`, NEXXXT avvisa automaticamente tutti gli utenti tramite il banner **"Aggiornamento disponibile"** nella UI: cliccando **"Aggiorna ora"**, l'app scarica l'aggiornamento da GitHub preservando `sessions/`, `memory/`, `ComfyUI/`, `.venv-image/`, `models_cache/` e `.env`, quindi si riavvia automaticamente.
