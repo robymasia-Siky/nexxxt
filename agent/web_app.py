@@ -512,7 +512,7 @@ def create_app(initial_config: AgentConfig | None = None) -> FastAPI:
         if mod is None:
             return {"running": False, "done": False, "ok": False, "error": "Plugin non trovato."}
         st = mod.get_hf_image_download_status()
-        if st.get("done") and st.get("ok") and st.get("repo"):
+        if st.get("done") and st.get("ok") and st.get("repo") and st.get("kind") != "comfyui-video":
             repo_clean = str(st["repo"])
             if config.image_model != repo_clean:
                 config.image_model = repo_clean
