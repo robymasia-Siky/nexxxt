@@ -77,7 +77,8 @@ class ExtensionRemove(BaseModel):
 class TTSRequest(BaseModel):
     text: str
     voice: str = "en-US-AvaMultilingualNeural"
-    rate: str = "+0%"
+    rate: str = "-7%"
+    pitch: str = "-4Hz"
 
 
 class GitHubSearchRequest(BaseModel):
@@ -713,7 +714,12 @@ def create_app(initial_config: AgentConfig | None = None) -> FastAPI:
         if not text:
             return Response(content=b"", media_type="audio/mpeg", status_code=400)
         voice = (body.voice or "en-US-AvaMultilingualNeural").strip()
-        communicate = edge_tts.Communicate(text=text[:4000], voice=voice, rate=body.rate or "+0%")
+        communicate = edge_tts.Communicate(
+            text=text[:4000],
+            voice=voice,
+            rate=(body.rate or "-7%").strip(),
+            pitch=(body.pitch or "-4Hz").strip(),
+        )
         chunks: list[bytes] = []
         async for chunk in communicate.stream():
             if chunk["type"] == "audio":
