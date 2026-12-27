@@ -83,6 +83,13 @@ class TestMemoryAndPlan(unittest.TestCase):
         agent._reflect_and_learn("Build EQ plugin", "Done", ["write_file", "run_command"])
         self.assertIn("prepareToPlay", self.mem.recall("prepareToPlay", workspace=self.root))
 
+    def test_explicit_global_memory_not_truncated_by_auto_improve(self) -> None:
+        for i in range(25):
+            self.mem.add_lesson(f"Auto-improve filler rule number {i} " + ("x" * 180), scope="global", source="auto-improve")
+        self.mem.add_lesson("Regola esplicita utente da ricordare sempre dopo il riavvio", scope="global", source="user")
+        prompt_text = self.mem.build_memory_prompt(self.root)
+        self.assertIn("Regola esplicita utente da ricordare sempre dopo il riavvio", prompt_text)
+
 
 if __name__ == "__main__":
     unittest.main()

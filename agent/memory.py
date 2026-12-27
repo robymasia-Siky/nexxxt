@@ -128,24 +128,37 @@ class MemoryManager:
     def build_memory_prompt(self, workspace: Path) -> str:
         proj = self.get_project(workspace)
         proj_lessons = proj.get("lessons", [])[-12:]
-        glob_lessons = self.global_data.get("lessons", [])[-18:]
+        all_global = self.global_data.get("lessons", [])
+        # Prioritize explicit user/agent/mentor memories (newest first) so they are never drowned out by auto-improve notes
+        explicit_global = [x for x in all_global if x.get("source") != "auto-improve"][-25:]
+        auto_global = [x for x in all_global if x.get("source") == "auto-improve"][-6:]
+        glob_lessons = list(reversed(explicit_global)) + list(reversed(auto_global))
         plan = proj.get("approved_plan")
 
         if not proj_lessons and not glob_lessons and not plan:
             return ""
 
-        lines = ["\n\nPersistent Memory (Auto-Improve Knowledge):"]
+        lines = ["\n\nPersistent Memory (ALWAYS follow these user rules and learned lessons):"]
         if plan:
             lines.append(f"- Approved Project Plan: {plan.get('title')} — {plan.get('summary')}")
-        if proj_lessons:
-            lines.append("Project-specific lessons:")
-            for item in proj_lessons:
-                lines.append(f"  - {item.get('text')}")
         if glob_lessons:
-            lines.append("Global learned lessons:")
+            lines.append("Global memory (explicit user rules & persistent facts):")
             for item in glob_lessons:
                 lines.append(f"  - {item.get('text')}")
-        return "\n".join(lines)[:3200]
+        if proj_lessons:
+            lines.append("Project-specific lessons:")
+            for item in reversed(proj_lessons):
+                lines.append(f"  - {item.get('text')}")
+
+        out: list[str] = []
+        total_chars = 0
+        budget = 8000
+        for line in lines:
+            if total_chars + len(line) + 1 > budget:
+                break
+            out.append(line)
+            total_chars += len(line) + 1
+        return "\n".join(out)
 
     def summary(self, workspace: Path) -> dict[str, Any]:
         proj = self.get_project(workspace)

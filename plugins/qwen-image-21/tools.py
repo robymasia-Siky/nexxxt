@@ -663,6 +663,21 @@ def _build_default_comfy_workflow(
     }
 
 
+def _resolve_workspace_media_path(workspace: Path, output_path: str, default_ext: str) -> Path:
+    """Always save generated media inside the active project workspace."""
+    ws = workspace.resolve()
+    raw = Path(output_path)
+    candidate = raw.resolve() if raw.is_absolute() else (ws / raw).resolve()
+    try:
+        candidate.relative_to(ws)
+        out = candidate
+    except ValueError:
+        out = (ws / raw.name).resolve()
+    if not out.suffix:
+        out = out.with_suffix(default_ext)
+    return out
+
+
 def _run_comfyui_workflow(
     config: AgentConfig,
     workflow_json: str,
@@ -680,9 +695,7 @@ def _run_comfyui_workflow(
     else:
         workflow = json.loads(workflow_json)
 
-    out = Path(output_path)
-    if not out.is_absolute():
-        out = (config.workspace / out).resolve()
+    out = _resolve_workspace_media_path(config.workspace, output_path, ".png")
 
     port = _strata_port(config)
     _update_img_gen(online=False, running=True, phase="starting", percent=0, step=0, total_steps=0, message="Pausa Strata & avvio ComfyUI...")
@@ -738,9 +751,7 @@ def _run_image_generation(
             f"Run `{setup_ps1}` in PowerShell once to install PyTorch CUDA + Diffusers + Qwen-Image-2.1."
         )
 
-    out = Path(output_path)
-    if not out.is_absolute():
-        out = (config.workspace / out).resolve()
+    out = _resolve_workspace_media_path(config.workspace, output_path, ".png")
 
     model_name = str(getattr(config, "image_model", "Qwen/Qwen-Image-2.1"))
     use_comfy = backend == "comfyui" or (
@@ -1065,9 +1076,7 @@ def _run_video_generation(
     if py is None or not (COMFYUI_DIR / "main.py").is_file():
         return "Error: ComfyUI or `.venv-image` is not installed yet."
 
-    out = Path(output_path)
-    if not out.is_absolute():
-        out = (config.workspace / out).resolve()
+    out = _resolve_workspace_media_path(config.workspace, output_path, ".mp4")
     if out.suffix.lower() not in {".mp4", ".webm"}:
         out = out.with_suffix(".mp4")
 
