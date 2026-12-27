@@ -1148,6 +1148,7 @@
 
     function renderImageCardHtml(imgPath) {
       const cleanPath = String(imgPath || '').trim();
+      const safeArg = escapeHtml(cleanPath).replace(/'/g, "\\'");
       const src = `/api/workspace-file?path=${encodeURIComponent(cleanPath)}&t=${Date.now()}`;
       const dlUrl = `/api/workspace-file?path=${encodeURIComponent(cleanPath)}&download=1`;
       const fileName = cleanPath.split(/[\\/]/).pop() || 'image.png';
@@ -1156,7 +1157,8 @@
         `<img src="${src}" alt="Generated" style="max-width:100%;max-height:440px;border-radius:10px;border:1px solid var(--border);margin-top:8px;display:block;" />` +
         `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">` +
         `<a href="${dlUrl}" download="${escapeHtml(fileName)}" style="padding:5px 10px;border-radius:6px;border:1px solid var(--accent);color:var(--accent);text-decoration:none;font-size:12px;font-weight:600;">Scarica</a>` +
-        `<button onclick="saveImageToFolder('${escapeHtml(cleanPath).replace(/'/g, "\\'")}', this)" style="padding:5px 10px;font-size:12px;">Salva in cartella...</button>` +
+        `<button onclick="saveImageToFolder('${safeArg}', this)" style="padding:5px 10px;font-size:12px;">Salva in cartella...</button>` +
+        `<button onclick="removeChatMedia('${safeArg}', this)" class="danger" style="padding:5px 10px;font-size:12px;">Elimina</button>` +
         `<span class="save-img-status" style="font-size:11px;color:var(--muted);align-self:center;"></span>` +
         `</div>`
       );
@@ -1164,18 +1166,32 @@
 
     function renderVideoCardHtml(vidPath) {
       const cleanPath = String(vidPath || '').trim();
+      const safeArg = escapeHtml(cleanPath).replace(/'/g, "\\'");
       const src = `/api/workspace-file?path=${encodeURIComponent(cleanPath)}&t=${Date.now()}`;
       const dlUrl = `/api/workspace-file?path=${encodeURIComponent(cleanPath)}&download=1`;
       const fileName = cleanPath.split(/[\\/]/).pop() || 'video.mp4';
       return (
         `<div><strong>Video generato:</strong> <code>${escapeHtml(cleanPath)}</code></div>` +
-        `<video src="${src}" controls autoplay loop muted playsinline style="max-width:100%;max-height:440px;border-radius:10px;border:1px solid var(--border);margin-top:8px;display:block;background:#000;"></video>` +
+        `<video src="${src}" controls autoplay loop muted playsinline preload="metadata" style="max-width:100%;max-height:440px;border-radius:10px;border:1px solid var(--border);margin-top:8px;display:block;background:#000;"></video>` +
         `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">` +
         `<a href="${dlUrl}" download="${escapeHtml(fileName)}" style="padding:5px 10px;border-radius:6px;border:1px solid var(--accent);color:var(--accent);text-decoration:none;font-size:12px;font-weight:600;">Scarica</a>` +
-        `<button onclick="saveImageToFolder('${escapeHtml(cleanPath).replace(/'/g, "\\'")}', this)" style="padding:5px 10px;font-size:12px;">Salva in cartella...</button>` +
+        `<button onclick="saveImageToFolder('${safeArg}', this)" style="padding:5px 10px;font-size:12px;">Salva in cartella...</button>` +
+        `<button onclick="removeChatMedia('${safeArg}', this)" class="danger" style="padding:5px 10px;font-size:12px;">Elimina</button>` +
         `<span class="save-img-status" style="font-size:11px;color:var(--muted);align-self:center;"></span>` +
         `</div>`
       );
+    }
+
+    async function removeChatMedia(mediaPath, btn) {
+      try {
+        const msgEl = btn ? btn.closest('.msg') : null;
+        if (msgEl) msgEl.remove();
+        await fetch('/api/chat/remove-media', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: mediaPath })
+        });
+      } catch (e) {}
     }
 
     function renderMarkdown(text) {

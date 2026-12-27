@@ -97,6 +97,10 @@ class SaveFileAsRequest(BaseModel):
     path: str
 
 
+class RemoveChatMediaRequest(BaseModel):
+    path: str
+
+
 class MemoryAddRequest(BaseModel):
     lesson: str
     scope: str = "global"
@@ -292,11 +296,32 @@ def create_app(initial_config: AgentConfig | None = None) -> FastAPI:
             target = (config.workspace / target).resolve()
         else:
             target = target.resolve()
-        if not target.is_file() or target.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"}:
+        if not target.is_file() or target.suffix.lower() not in {
+            ".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif", ".mp4", ".webm", ".mov", ".wav", ".mp3"
+        }:
             return Response(status_code=404)
         if download:
             return FileResponse(target, filename=target.name)
         return FileResponse(target)
+
+    @app.post("/api/chat/remove-media")
+    async def remove_chat_media(body: RemoveChatMediaRequest) -> dict[str, Any]:
+        target_p = (body.path or "").strip()
+        if not target_p:
+            return {"ok": False}
+        norm = target_p.replace("\\", "/").lower()
+        new_msgs = []
+        removed = 0
+        for m in state["ui_messages"]:
+            txt = str(m.get("text", ""))
+            txt_norm = txt.replace("\\", "/").lower()
+            if (f"[[nexxxt_image:{norm}]]" in txt_norm) or (f"[[nexxxt_video:{norm}]]" in txt_norm):
+                removed += 1
+                continue
+            new_msgs.append(m)
+        state["ui_messages"] = new_msgs
+        _persist_session()
+        return {"ok": True, "removed": removed}
 
     @app.post("/api/save-file-as")
     async def save_file_as(body: SaveFileAsRequest) -> dict[str, Any]:

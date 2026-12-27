@@ -1067,7 +1067,7 @@ def _run_video_generation(
     input_image: str = "",
     width: int = 832,
     height: int = 480,
-    frames: int = 49,
+    frames: int = 161,
     fps: int = 16,
     steps: int | None = None,
     seed: int = 42,
@@ -1118,7 +1118,7 @@ def _run_video_generation(
     eff_cfg = 1.0 if has_causvid else 6.0
     w = max(256, min(width - (width % 16), 1280))
     h = max(256, min(height - (height % 16), 1280))
-    length = max(17, min(frames, 97))
+    length = max(17, min(frames, 321))
     fps = max(8, min(fps, 30))
 
     port = _strata_port(config)
@@ -1301,7 +1301,7 @@ def get_schemas() -> list[dict[str, Any]]:
                         "input_image": {"type": "string", "description": "Optional source image path for Image-to-Video."},
                         "width": {"type": "integer", "description": "Video width (default 832, or 480 for portrait)."},
                         "height": {"type": "integer", "description": "Video height (default 480, or 832 for portrait)."},
-                        "frames": {"type": "integer", "description": "Frame count (default 49 = ~3s at 16fps)."},
+                        "frames": {"type": "integer", "description": "Frame count (default 161 = ~10s at 16fps, max 321)."},
                         "fps": {"type": "integer", "description": "Frame rate (default 16)."},
                         "steps": {"type": "integer", "description": "Inference steps (default 8 with CausVid LoRA, 20 otherwise)."},
                         "seed": {"type": "integer", "description": "Random seed (default 42)."},
@@ -1352,7 +1352,7 @@ def execute(name: str, args: dict[str, Any], config: AgentConfig) -> str:
             input_image=str(args.get("input_image", "")),
             width=int(args.get("width", 832)),
             height=int(args.get("height", 480)),
-            frames=int(args.get("frames", 49)),
+            frames=int(args.get("frames", 161)),
             fps=int(args.get("fps", 16)),
             steps=int(args["steps"]) if args.get("steps") is not None else None,
             seed=int(args.get("seed", 42)),
