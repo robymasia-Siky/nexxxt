@@ -253,7 +253,7 @@ def _listen_comfy_progress(
                     node_id = str(data.get("node") or "")
                     if node_id and node_id in workflow:
                         ctype = str((workflow[node_id] or {}).get("class_type") or "")
-                        if ctype in {"VAEDecode", "SaveImage"}:
+                        if ctype in {"VAEDecode", "SaveImage", "VHS_VideoCombine", "SaveVideo"}:
                             _update_img_gen(
                                 online=True,
                                 running=True,
@@ -265,8 +265,13 @@ def _listen_comfy_progress(
         pass
 
 
-def _submit_comfyui_workflow(workflow: dict[str, Any], out_path: Path, timeout_s: float = 300.0) -> str:
-    """Submit an API-format workflow dict to ComfyUI, wait for completion, and save output PNG."""
+def _submit_comfyui_workflow(
+    workflow: dict[str, Any],
+    out_path: Path,
+    timeout_s: float = 300.0,
+    expect_video: bool = False,
+) -> str:
+    """Submit an API-format workflow dict to ComfyUI, wait for completion, and save output PNG or MP4."""
     client_id = uuid.uuid4().hex
     stop_event = threading.Event()
     ws_thread: threading.Thread | None = None
@@ -294,21 +299,26 @@ def _submit_comfyui_workflow(workflow: dict[str, Any], out_path: Path, timeout_s
                     if prompt_id in hist:
                         outputs = hist[prompt_id].get("outputs", {})
                         for node_out in outputs.values():
-                            images = node_out.get("images") or []
-                            if images:
-                                img_info = images[0]
+                            media_items = (
+                                (node_out.get("gifs") or []) + (node_out.get("videos") or [])
+                                if expect_video
+                                else (node_out.get("images") or [])
+                            )
+                            if media_items:
+                                item = media_items[0]
                                 view_resp = client.get(
                                     f"{COMFYUI_URL}/view",
                                     params={
-                                        "filename": img_info["filename"],
-                                        "subfolder": img_info.get("subfolder", ""),
-                                        "type": img_info.get("type", "output"),
+                                        "filename": item["filename"],
+                                        "subfolder": item.get("subfolder", ""),
+                                        "type": item.get("type", "output"),
                                     },
                                 )
                                 view_resp.raise_for_status()
                                 out_path.parent.mkdir(parents=True, exist_ok=True)
                                 out_path.write_bytes(view_resp.content)
-                                return f"Generated image via ComfyUI saved to: {out_path}"
+                                kind_lbl = "video" if expect_video else "image"
+                                return f"Generated {kind_lbl} via ComfyUI saved to: {out_path}"
                         status = hist[prompt_id].get("status", {})
                         if status.get("status_str") == "error":
                             return f"Error: ComfyUI execution failed: {json.dumps(status)[:800]}"
@@ -879,6 +889,362 @@ def _run_image_generation(
     return result_msg
 
 
+def _download_targets_list(targets: list[tuple[str, str, int, Path]], kind: str) -> None:
+    """Download a list of `(hf_repo, rfilename, size, dst_path)` updating `_DL_STATE`."""
+    total_bytes = sum(max(0, s) for _, _, s, _ in targets)
+    _update_dl(kind=kind, total_files=len(targets), total_bytes=total_bytes, phase="downloading")
+
+    completed_bytes_base = 0
+    saved_paths: list[str] = []
+    hf_token = os.getenv("HF_TOKEN", "").strip()
+    base_headers = {"User-Agent": "nexxxt/0.1"}
+    if hf_token:
+        base_headers["Authorization"] = f"Bearer {hf_token}"
+
+    for idx, (src_repo, fname, fsize, dst_path) in enumerate(targets, start=1):
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
+        if dst_path.is_file() and (fsize == 0 or dst_path.stat().st_size == fsize):
+            completed_bytes_base += dst_path.stat().st_size
+            saved_paths.append(str(dst_path))
+            pct = int(completed_bytes_base * 100 / max(1, total_bytes)) if total_bytes else int(idx * 100 / len(targets))
+            _update_dl(
+                file_index=idx,
+                current_file=Path(fname).name,
+                downloaded_bytes=completed_bytes_base,
+                percent=min(99, pct),
+                message=f"Già presente ({idx}/{len(targets)}): {Path(fname).name}",
+            )
+            continue
+
+        part_path = dst_path.with_suffix(dst_path.suffix + ".part")
+        existing = part_path.stat().st_size if part_path.is_file() else 0
+        req_headers = dict(base_headers)
+        if existing > 0:
+            req_headers["Range"] = f"bytes={existing}-"
+
+        url = f"https://huggingface.co/{src_repo}/resolve/main/{fname}"
+        t_start = time.monotonic()
+        file_done = existing
+
+        with httpx.Client(timeout=httpx.Timeout(30.0, read=120.0), follow_redirects=True) as dl_client:
+            with dl_client.stream("GET", url, headers=req_headers) as resp:
+                if resp.status_code == 416 and existing > 0:
+                    existing = 0
+                    file_done = 0
+                    part_path.unlink(missing_ok=True)
+                else:
+                    resp.raise_for_status()
+                    if resp.status_code == 200 and existing > 0:
+                        existing = 0
+                        file_done = 0
+
+                    if fsize == 0:
+                        cl = int(resp.headers.get("content-length", "0") or "0")
+                        if cl > 0:
+                            total_bytes += cl
+                            _update_dl(total_bytes=total_bytes)
+
+                    mode = "ab" if (existing > 0 and resp.status_code == 206) else "wb"
+                    with open(part_path, mode) as fh:
+                        last_ui = 0.0
+                        for chunk in resp.iter_bytes(chunk_size=1024 * 512):
+                            if not chunk:
+                                continue
+                            fh.write(chunk)
+                            file_done += len(chunk)
+                            now = time.monotonic()
+                            if now - last_ui >= 0.35:
+                                last_ui = now
+                                total_done = completed_bytes_base + file_done
+                                elapsed = max(0.1, now - t_start)
+                                speed = ((file_done - existing) / (1024 * 1024)) / elapsed
+                                pct = int(total_done * 100 / max(1, total_bytes)) if total_bytes else 0
+                                _update_dl(
+                                    file_index=idx,
+                                    current_file=Path(fname).name,
+                                    downloaded_bytes=total_done,
+                                    percent=min(99, pct),
+                                    speed_mb_s=round(max(0.0, speed), 2),
+                                    message=f"Download {idx}/{len(targets)}: {Path(fname).name} ({pct}% · {speed:.1f} MB/s)",
+                                )
+        if part_path.is_file():
+            part_path.replace(dst_path)
+        completed_bytes_base += dst_path.stat().st_size
+        saved_paths.append(str(dst_path))
+
+    _update_dl(
+        running=False,
+        done=True,
+        ok=True,
+        phase="done",
+        percent=100,
+        downloaded=saved_paths,
+        message=f"Download completato ({len(saved_paths)} file).",
+        error="",
+    )
+
+
+def _wan_video_worker() -> None:
+    try:
+        _update_dl(
+            running=True,
+            done=False,
+            ok=False,
+            repo="Wan2.1-14B-GGUF",
+            kind="comfyui-video",
+            phase="inspecting",
+            current_file="",
+            file_index=0,
+            total_files=6,
+            downloaded_bytes=0,
+            total_bytes=0,
+            percent=0,
+            speed_mb_s=0.0,
+            downloaded=[],
+            message="Preparazione modelli Wan 2.1 (T2V + I2V + CausVid Speedup)...",
+            error="",
+        )
+        specs = [
+            ("Comfy-Org/Wan_2.1_ComfyUI_repackaged", "split_files/vae/wan_2.1_vae.safetensors", COMFYUI_DIR / "models" / "vae" / "wan_2.1_vae.safetensors"),
+            ("Comfy-Org/Wan_2.1_ComfyUI_repackaged", "split_files/clip_vision/clip_vision_h.safetensors", COMFYUI_DIR / "models" / "clip_vision" / "clip_vision_h.safetensors"),
+            ("Comfy-Org/Wan_2.1_ComfyUI_repackaged", "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", COMFYUI_DIR / "models" / "text_encoders" / "umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
+            ("Kijai/WanVideo_comfy", "Wan21_CausVid_14B_T2V_lora_rank32_v2.safetensors", COMFYUI_DIR / "models" / "loras" / "Wan21_CausVid_14B_T2V_lora_rank32_v2.safetensors"),
+            ("city96/Wan2.1-T2V-14B-gguf", "wan2.1-t2v-14b-Q4_K_M.gguf", COMFYUI_DIR / "models" / "unet" / "wan2.1-t2v-14b-Q4_K_M.gguf"),
+            ("city96/Wan2.1-I2V-14B-480P-gguf", "wan2.1-i2v-14b-480p-Q4_K_M.gguf", COMFYUI_DIR / "models" / "unet" / "wan2.1-i2v-14b-480p-Q4_K_M.gguf"),
+        ]
+        targets: list[tuple[str, str, int, Path]] = []
+        for repo, fname, dst in specs:
+            targets.append((repo, fname, 0, dst))
+        _download_targets_list(targets, kind="comfyui-video")
+    except Exception as exc:
+        _update_dl(
+            running=False,
+            done=True,
+            ok=False,
+            phase="error",
+            error=str(exc),
+            message=f"Errore download modelli video: {exc}",
+        )
+
+
+def start_wan_video_download() -> dict[str, Any]:
+    with _DL_LOCK:
+        if _DL_STATE.get("running"):
+            return {"ok": True, "already_running": True, "status": dict(_DL_STATE)}
+    t = threading.Thread(target=_wan_video_worker, daemon=True)
+    t.start()
+    return {"ok": True, "started": True}
+
+
+def _upload_image_to_comfy(image_path: Path) -> str:
+    """Upload a local image to ComfyUI `/upload/image` and return its ComfyUI filename."""
+    with httpx.Client(timeout=30.0) as client:
+        with image_path.open("rb") as fh:
+            resp = client.post(
+                f"{COMFYUI_URL}/upload/image",
+                files={"image": (image_path.name, fh, "image/png")},
+                data={"overwrite": "true"},
+            )
+            resp.raise_for_status()
+            return str(resp.json().get("name") or image_path.name)
+
+
+def _run_video_generation(
+    config: AgentConfig,
+    prompt: str,
+    output_path: str,
+    input_image: str = "",
+    width: int = 832,
+    height: int = 480,
+    frames: int = 49,
+    fps: int = 16,
+    steps: int | None = None,
+    seed: int = 42,
+) -> str:
+    py = _find_image_python()
+    if py is None or not (COMFYUI_DIR / "main.py").is_file():
+        return "Error: ComfyUI or `.venv-image` is not installed yet."
+
+    out = Path(output_path)
+    if not out.is_absolute():
+        out = (config.workspace / out).resolve()
+    if out.suffix.lower() not in {".mp4", ".webm"}:
+        out = out.with_suffix(".mp4")
+
+    is_i2v = bool(input_image and input_image.strip())
+    src_img_path: Path | None = None
+    if is_i2v:
+        src_img_path = Path(input_image.strip())
+        if not src_img_path.is_absolute():
+            src_img_path = (config.workspace / src_img_path).resolve()
+        if not src_img_path.is_file():
+            return f"Error: input_image not found: {src_img_path}"
+
+    unet_name = "wan2.1-i2v-14b-480p-Q4_K_M.gguf" if is_i2v else "wan2.1-t2v-14b-Q4_K_M.gguf"
+    unet_file = COMFYUI_DIR / "models" / "unet" / unet_name
+    te_name = "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+    vae_name = "wan_2.1_vae.safetensors"
+    clip_vis_name = "clip_vision_h.safetensors"
+    lora_name = "Wan21_CausVid_14B_T2V_lora_rank32_v2.safetensors"
+
+    missing = []
+    if not unet_file.is_file():
+        missing.append(f"unet/{unet_name}")
+    if not (COMFYUI_DIR / "models" / "text_encoders" / te_name).is_file():
+        missing.append(f"text_encoders/{te_name}")
+    if not (COMFYUI_DIR / "models" / "vae" / vae_name).is_file():
+        missing.append(f"vae/{vae_name}")
+    if is_i2v and not (COMFYUI_DIR / "models" / "clip_vision" / clip_vis_name).is_file():
+        missing.append(f"clip_vision/{clip_vis_name}")
+    if missing:
+        return (
+            "Error: Missing Wan 2.1 video model files in ComfyUI/models/: "
+            + ", ".join(missing)
+            + ". Download them via `/api/hf/video-models/download` or Setup Wizard."
+        )
+
+    has_causvid = (COMFYUI_DIR / "models" / "loras" / lora_name).is_file()
+    eff_steps = steps if steps is not None else (8 if has_causvid else 20)
+    eff_steps = max(4, min(eff_steps, 40))
+    eff_cfg = 1.0 if has_causvid else 6.0
+    w = max(256, min(width - (width % 16), 1280))
+    h = max(256, min(height - (height % 16), 1280))
+    length = max(17, min(frames, 97))
+    fps = max(8, min(fps, 30))
+
+    port = _strata_port(config)
+    _update_img_gen(
+        online=False,
+        running=True,
+        media_type="video",
+        phase="starting",
+        percent=0,
+        step=0,
+        total_steps=eff_steps,
+        message="Pausa Strata & avvio Wan 2.1 Video...",
+    )
+    strata_was_running = _stop_strata(port)
+    result_msg = ""
+    try:
+        if not _start_comfyui(py):
+            result_msg = f"Error: ComfyUI failed to start on {COMFYUI_URL}."
+        else:
+            _update_img_gen(
+                online=True,
+                running=True,
+                media_type="video",
+                phase="loading",
+                percent=0,
+                step=0,
+                total_steps=eff_steps,
+                message="Caricamento modello Wan 2.1 14B...",
+            )
+            neg_prompt = (
+                "worst quality, low quality, blurry, watermark, text, static, frozen, "
+                "deformed anatomy, bad hands, artifacts, jitter"
+            )
+            wf: dict[str, Any] = {
+                "1": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": unet_name}},
+                "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": te_name, "type": "wan"}},
+                "3": {"class_type": "VAELoader", "inputs": {"vae_name": vae_name}},
+                "4": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["2", 0]}},
+                "5": {"class_type": "CLIPTextEncode", "inputs": {"text": neg_prompt, "clip": ["2", 0]}},
+                "6": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["1", 0], "shift": 8.0}},
+            }
+            model_ref: list[Any] = ["6", 0]
+            if has_causvid:
+                wf["7"] = {
+                    "class_type": "LoraLoaderModelOnly",
+                    "inputs": {"model": ["6", 0], "lora_name": lora_name, "strength_model": 0.85},
+                }
+                model_ref = ["7", 0]
+
+            if is_i2v and src_img_path is not None:
+                uploaded_name = _upload_image_to_comfy(src_img_path)
+                wf["8"] = {"class_type": "LoadImage", "inputs": {"image": uploaded_name}}
+                wf["9"] = {"class_type": "CLIPVisionLoader", "inputs": {"clip_name": clip_vis_name}}
+                wf["10"] = {
+                    "class_type": "CLIPVisionEncode",
+                    "inputs": {"clip_vision": ["9", 0], "image": ["8", 0], "crop": "center"},
+                }
+                wf["11"] = {
+                    "class_type": "WanImageToVideo",
+                    "inputs": {
+                        "positive": ["4", 0],
+                        "negative": ["5", 0],
+                        "vae": ["3", 0],
+                        "clip_vision_output": ["10", 0],
+                        "start_image": ["8", 0],
+                        "width": w,
+                        "height": h,
+                        "length": length,
+                        "batch_size": 1,
+                    },
+                }
+                pos_ref, neg_ref, lat_ref = ["11", 0], ["11", 1], ["11", 2]
+            else:
+                wf["11"] = {
+                    "class_type": "EmptyHunyuanLatentVideo",
+                    "inputs": {"width": w, "height": h, "length": length, "batch_size": 1},
+                }
+                pos_ref, neg_ref, lat_ref = ["4", 0], ["5", 0], ["11", 0]
+
+            wf["12"] = {
+                "class_type": "KSampler",
+                "inputs": {
+                    "model": model_ref,
+                    "positive": pos_ref,
+                    "negative": neg_ref,
+                    "latent_image": lat_ref,
+                    "seed": seed,
+                    "steps": eff_steps,
+                    "cfg": eff_cfg,
+                    "sampler_name": "uni_pc",
+                    "scheduler": "simple",
+                    "denoise": 1.0,
+                },
+            }
+            wf["13"] = {"class_type": "VAEDecode", "inputs": {"samples": ["12", 0], "vae": ["3", 0]}}
+            wf["14"] = {
+                "class_type": "VHS_VideoCombine",
+                "inputs": {
+                    "images": ["13", 0],
+                    "frame_rate": fps,
+                    "loop_count": 0,
+                    "filename_prefix": "nexxxt_vid",
+                    "format": "video/h264-mp4",
+                    "pingpong": False,
+                    "save_output": True,
+                },
+            }
+            result_msg = _submit_comfyui_workflow(wf, out, timeout_s=900.0, expect_video=True)
+    finally:
+        _stop_comfyui()
+        has_err = result_msg.startswith("Error")
+        if strata_was_running:
+            _update_img_gen(
+                online=False,
+                running=True,
+                media_type="video",
+                phase="restarting_strata",
+                percent=(0 if has_err else 100),
+                message="Riavvio Strata...",
+            )
+            if not _start_strata(config):
+                result_msg += f"\nWarning: Strata failed to come back online on port {port}."
+        _update_img_gen(
+            online=False,
+            running=False,
+            media_type="video",
+            phase=("error" if result_msg.startswith("Error") else "done"),
+            percent=(0 if result_msg.startswith("Error") else 100),
+            step=0,
+            total_steps=0,
+            message=("Errore" if result_msg.startswith("Error") else "Completato"),
+        )
+    return result_msg
+
+
 def get_schemas() -> list[dict[str, Any]]:
     return [
         {
@@ -904,6 +1270,32 @@ def get_schemas() -> list[dict[str, Any]]:
                             "items": {"type": "string"},
                             "description": "Optional reference/source image paths for editing.",
                         },
+                    },
+                    "required": ["prompt", "output_path"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "generate_video",
+                "description": (
+                    "Generate an uncensored MP4 video locally using Wan 2.1 14B GGUF via ComfyUI "
+                    "(supports both Text-to-Video and Image-to-Video when `input_image` is provided). "
+                    "Automatically pauses Strata to free GPU VRAM, renders the MP4, and restarts Strata."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "prompt": {"type": "string", "description": "Detailed motion/scene prompt."},
+                        "output_path": {"type": "string", "description": "Output MP4 path inside workspace (e.g. 'assets/clip.mp4')."},
+                        "input_image": {"type": "string", "description": "Optional source image path for Image-to-Video."},
+                        "width": {"type": "integer", "description": "Video width (default 832, or 480 for portrait)."},
+                        "height": {"type": "integer", "description": "Video height (default 480, or 832 for portrait)."},
+                        "frames": {"type": "integer", "description": "Frame count (default 49 = ~3s at 16fps)."},
+                        "fps": {"type": "integer", "description": "Frame rate (default 16)."},
+                        "steps": {"type": "integer", "description": "Inference steps (default 8 with CausVid LoRA, 20 otherwise)."},
+                        "seed": {"type": "integer", "description": "Random seed (default 42)."},
                     },
                     "required": ["prompt", "output_path"],
                 },
@@ -942,6 +1334,19 @@ def execute(name: str, args: dict[str, Any], config: AgentConfig) -> str:
             seed=int(args.get("seed", 42)),
             input_images=list(args.get("input_images") or []),
             backend=str(args.get("backend", "auto")),
+        )
+    if name == "generate_video":
+        return _run_video_generation(
+            config=config,
+            prompt=str(args["prompt"]),
+            output_path=str(args["output_path"]),
+            input_image=str(args.get("input_image", "")),
+            width=int(args.get("width", 832)),
+            height=int(args.get("height", 480)),
+            frames=int(args.get("frames", 49)),
+            fps=int(args.get("fps", 16)),
+            steps=int(args["steps"]) if args.get("steps") is not None else None,
+            seed=int(args.get("seed", 42)),
         )
     if name == "run_comfyui_workflow":
         return _run_comfyui_workflow(

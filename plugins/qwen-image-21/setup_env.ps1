@@ -37,4 +37,13 @@ if (-not (Test-Path $GgufNode)) {
     }
 }
 
+$VhsNode = Join-Path $ComfyDir "custom_nodes\ComfyUI-VideoHelperSuite"
+if (-not (Test-Path $VhsNode)) {
+    git clone https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git $VhsNode
+    $VhsReq = Join-Path $VhsNode "requirements.txt"
+    if (Test-Path $VhsReq) {
+        uv pip install --python $VenvPy -r $VhsReq
+    }
+}
+
 Write-Host "Setup ambiente immagini completato con successo!" -ForegroundColor Green

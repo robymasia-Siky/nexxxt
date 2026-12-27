@@ -210,12 +210,14 @@ def create_app(initial_config: AgentConfig | None = None) -> FastAPI:
                         fh.write(f"[{__import__('time').strftime('%Y-%m-%d %H:%M:%S')}] {data}\n")
                 except OSError:
                     pass
-            if kind == "tool_result" and isinstance(data, dict) and data.get("name") in {"generate_image", "run_comfyui_workflow"}:
+            if kind == "tool_result" and isinstance(data, dict) and data.get("name") in {"generate_image", "generate_video", "run_comfyui_workflow"}:
                 out_str = str(data.get("output", ""))
                 if "saved to:" in out_str:
-                    img_p = out_str.split("saved to:", 1)[1].strip().splitlines()[0].strip()
-                    if img_p:
-                        state["ui_messages"].append({"role": "assistant", "text": f"[[NEXXXT_IMAGE:{img_p}]]"})
+                    media_p = out_str.split("saved to:", 1)[1].strip().splitlines()[0].strip()
+                    if media_p:
+                        is_vid = data.get("name") == "generate_video" or media_p.lower().endswith((".mp4", ".webm"))
+                        tag = "NEXXXT_VIDEO" if is_vid else "NEXXXT_IMAGE"
+                        state["ui_messages"].append({"role": "assistant", "text": f"[[{tag}:{media_p}]]"})
                         _persist_session()
             if ws is not None and loop is not None:
                 asyncio.run_coroutine_threadsafe(
@@ -496,6 +498,13 @@ def create_app(initial_config: AgentConfig | None = None) -> FastAPI:
             return {"ok": False, "error": "Plugin qwen-image-21 non trovato."}
         res = mod.start_hf_image_download(body.repo)
         return {**res, "image_model": config.image_model}
+
+    @app.post("/api/hf/video-models/download")
+    async def download_wan_video_models_route() -> dict[str, Any]:
+        mod = _get_image_plugin_module()
+        if mod is None or not hasattr(mod, "start_wan_video_download"):
+            return {"ok": False, "error": "Plugin qwen-image-21 non trovato."}
+        return mod.start_wan_video_download()
 
     @app.get("/api/hf/image-models/download/status")
     async def download_hf_image_model_status_route() -> dict[str, Any]:

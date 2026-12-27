@@ -38,4 +38,12 @@ if [ ! -d "$GGUF_NODE" ]; then
   fi
 fi
 
+VHS_NODE="$COMFY_DIR/custom_nodes/ComfyUI-VideoHelperSuite"
+if [ ! -d "$VHS_NODE" ]; then
+  git clone https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git "$VHS_NODE"
+  if [ -f "$VHS_NODE/requirements.txt" ]; then
+    uv pip install --python "$VENV_PY" -r "$VHS_NODE/requirements.txt"
+  fi
+fi
+
 echo "Setup ambiente immagini macOS completato con successo!"

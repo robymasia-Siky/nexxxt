@@ -1073,22 +1073,23 @@
       const running = Boolean(ig.running);
       const step = Number(ig.step || 0);
       const total = Number(ig.total_steps || 0);
+      const pfx = ig.media_type === 'video' ? 'Vid' : 'Img';
 
-      badge.title = ig.message || 'Stato generatore immagini (ComfyUI)';
+      badge.title = ig.message || 'Stato generatore media (ComfyUI)';
       if (running) {
         badge.className = 'badge generating';
         barWrap.style.display = 'inline-block';
         bar.style.width = `${pct}%`;
         if (phase === 'generating' && total > 0) {
-          label.textContent = `Img: ${pct}% (${step}/${total})`;
+          label.textContent = `${pfx}: ${pct}% (${step}/${total})`;
         } else if (phase === 'saving') {
-          label.textContent = `Img: ${pct}% Salvo`;
+          label.textContent = `${pfx}: ${pct}% Salvo`;
         } else if (phase === 'restarting_strata') {
-          label.textContent = `Img: 100% Strata...`;
+          label.textContent = `${pfx}: 100% Strata...`;
         } else if (phase === 'loading') {
-          label.textContent = 'Img: Carico...';
+          label.textContent = `${pfx}: Carico...`;
         } else {
-          label.textContent = 'Img: Avvio...';
+          label.textContent = `${pfx}: Avvio...`;
         }
         if (!imgGenFastTimer) {
           imgGenFastTimer = setInterval(refreshStatus, 1000);
@@ -1102,17 +1103,17 @@
           badge.className = 'badge online';
           barWrap.style.display = 'inline-block';
           bar.style.width = '100%';
-          label.textContent = 'Img: 100%';
+          label.textContent = `${pfx}: 100%`;
         } else if (phase === 'error') {
           badge.className = 'badge offline';
           barWrap.style.display = 'none';
           bar.style.width = '0%';
-          label.textContent = 'Img: Errore';
+          label.textContent = `${pfx}: Errore`;
         } else if (ig.online) {
           badge.className = 'badge online';
           barWrap.style.display = 'none';
           bar.style.width = '0%';
-          label.textContent = 'Img: Online';
+          label.textContent = `${pfx}: Online`;
         } else {
           badge.className = 'badge idle';
           barWrap.style.display = 'none';
@@ -1161,6 +1162,22 @@
       );
     }
 
+    function renderVideoCardHtml(vidPath) {
+      const cleanPath = String(vidPath || '').trim();
+      const src = `/api/workspace-file?path=${encodeURIComponent(cleanPath)}&t=${Date.now()}`;
+      const dlUrl = `/api/workspace-file?path=${encodeURIComponent(cleanPath)}&download=1`;
+      const fileName = cleanPath.split(/[\\/]/).pop() || 'video.mp4';
+      return (
+        `<div><strong>Video generato:</strong> <code>${escapeHtml(cleanPath)}</code></div>` +
+        `<video src="${src}" controls autoplay loop muted playsinline style="max-width:100%;max-height:440px;border-radius:10px;border:1px solid var(--border);margin-top:8px;display:block;background:#000;"></video>` +
+        `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">` +
+        `<a href="${dlUrl}" download="${escapeHtml(fileName)}" style="padding:5px 10px;border-radius:6px;border:1px solid var(--accent);color:var(--accent);text-decoration:none;font-size:12px;font-weight:600;">Scarica</a>` +
+        `<button onclick="saveImageToFolder('${escapeHtml(cleanPath).replace(/'/g, "\\'")}', this)" style="padding:5px 10px;font-size:12px;">Salva in cartella...</button>` +
+        `<span class="save-img-status" style="font-size:11px;color:var(--muted);align-self:center;"></span>` +
+        `</div>`
+      );
+    }
+
     function renderMarkdown(text) {
       const parts = text.split(/```([\s\S]*?)```/g);
       let html = '';
@@ -1173,6 +1190,7 @@
         } else {
           let seg = escapeHtml(parts[i])
             .replace(/\[\[NEXXXT_IMAGE:([^\]]+)\]\]/g, (_m, p1) => renderImageCardHtml(p1))
+            .replace(/\[\[NEXXXT_VIDEO:([^\]]+)\]\]/g, (_m, p1) => renderVideoCardHtml(p1))
             .replace(/`([^`]+)`/g, '<code>$1</code>')
             .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
             .replace(/\n/g, '<br>');
@@ -1307,10 +1325,12 @@
         const tOut = String((msg.data && msg.data.output) || '').trim();
         const preview = tOut.slice(0, 180);
         if (preview) addLogEntry(`Risultato: ${tName}`, preview.includes('BLOCKED') || preview.includes('FAIL') ? '#f85149' : '#3fb950', preview);
-        if ((tName === 'generate_image' || tName === 'run_comfyui_workflow') && tOut.includes('saved to:')) {
+        if ((tName === 'generate_image' || tName === 'generate_video' || tName === 'run_comfyui_workflow') && tOut.includes('saved to:')) {
           const m = tOut.match(/saved to:\s*(.+)/i);
           if (m && m[1]) {
-            appendMessage('assistant', renderImageCardHtml(m[1].trim()));
+            const p = m[1].trim();
+            const isVid = tName === 'generate_video' || /\.(mp4|webm)$/i.test(p);
+            appendMessage('assistant', isVid ? renderVideoCardHtml(p) : renderImageCardHtml(p));
           }
         }
         showPhase('Riflettendo sul risultato...');
@@ -2677,6 +2697,32 @@
       if (!wizardDlPollTimer) wizardDlPollTimer = setInterval(pollDl, 1000);
     }
 
+    async function downloadVideoModelsFromWizard() {
+      const btn = document.getElementById('wiz-vid-dl-btn');
+      if (btn) btn.disabled = true;
+      await fetch('/api/hf/video-models/download', { method: 'POST' });
+      const pollDl = async () => {
+        try {
+          const st = await fetch('/api/hf/image-models/download/status').then(r => r.json());
+          const wrap = document.getElementById('wiz-vid-bar-wrap');
+          const bar = document.getElementById('wiz-vid-bar');
+          const msg = document.getElementById('wiz-vid-msg');
+          if (wrap && bar && msg) {
+            wrap.style.display = 'block';
+            bar.style.width = `${st.percent || 0}%`;
+            msg.textContent = st.error ? `Errore: ${st.error}` : (st.message || `${st.percent || 0}%`);
+          }
+          if (!st.running) {
+            if (wizardDlPollTimer) { clearInterval(wizardDlPollTimer); wizardDlPollTimer = null; }
+            if (btn) btn.disabled = false;
+            refreshOnboardingStatus();
+          }
+        } catch (e) {}
+      };
+      pollDl();
+      if (!wizardDlPollTimer) wizardDlPollTimer = setInterval(pollDl, 1000);
+    }
+
     async function completeOnboarding(markDone) {
       const userName = (document.getElementById('wiz-user-name').value || '').trim();
       await fetch('/api/setup/profile', {
@@ -2813,6 +2859,20 @@
           <div id="wiz-dl-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#8b5cf6,#3fb950);transition:width 0.25s;"></div>
         </div>
         <div id="wiz-dl-msg" style="font-size:11px;color:var(--muted);"></div>
+      </div>
+
+      <div class="setup-step">
+        <div class="setup-step-head">
+          <span>5. Modelli Video Uncensored (Wan 2.1 14B T2V + I2V + CausVid)</span>
+        </div>
+        <div style="font-size:11px;color:var(--muted);">Generazione video da testo o da immagine Noct-Q su 8 GB VRAM + 32 GB RAM.</div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button id="wiz-vid-dl-btn" class="primary" onclick="downloadVideoModelsFromWizard()">Scarica Modelli Video</button>
+        </div>
+        <div id="wiz-vid-bar-wrap" style="display:none;height:7px;background:rgba(255,255,255,0.08);border-radius:999px;overflow:hidden;">
+          <div id="wiz-vid-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#8b5cf6,#3fb950);transition:width 0.25s;"></div>
+        </div>
+        <div id="wiz-vid-msg" style="font-size:11px;color:var(--muted);"></div>
       </div>
 
       <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">
