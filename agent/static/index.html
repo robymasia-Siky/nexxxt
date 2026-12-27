@@ -2141,10 +2141,32 @@
     }
 
     function stripForSpeech(md) {
-      return md
+      return String(md || '')
+        // Rimuove blocchi di ragionamento interni e tag HTML/XML
+        .replace(/<think>[\s\S]*?<\/think>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        // Sostituisce marker media di nexxxt con frasi naturali
+        .replace(/\[\[NEXXXT_IMAGE:[^\]]+\]\]/g, ' Ho generato l\'immagine nella chat. ')
+        .replace(/\[\[NEXXXT_VIDEO:[^\]]+\]\]/g, ' Ho generato il video nella chat. ')
+        // Sostituisce blocchi di codice
         .replace(/```[\s\S]*?```/g, ' Ho preparato il codice nella chat. ')
+        // Link markdown [testo](url) -> testo
+        .replace(/\[([^\]]+)\]\((?:https?:\/\/|file:\/\/\/)[^)]+\)/gi, '$1')
+        // Rimuove URL grezzi
+        .replace(/https?:\/\/\S+|file:\/\/\/\S+/gi, ' ')
+        // Semplifica percorsi file lunghi (mantiene solo il nome del file)
+        .replace(/[A-Za-z]:\\[^\s,;:)"'`]+\\([^\s\\,;:)"'`]+)/g, '$1')
+        // Inline code
         .replace(/`([^`]+)`/g, '$1')
-        .replace(/[*_#>~\-]+/g, ' ')
+        // Emoji e pittogrammi Unicode
+        .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D]/gu, ' ')
+        // Emoticon testuali comuni
+        .replace(/(?:^|\s)[:;]-?[)D(PpOo\/\\]+(?=\s|$)/g, ' ')
+        // Simboli markdown e tecnici letti male dal TTS
+        .replace(/[—–·|→⇄]/g, ', ')
+        .replace(/[*_#>~\[\]{}]+/g, ' ')
+        .replace(/\s+([.,!?;:])/g, '$1')
+        .replace(/([.,!?;:])\s*([.,!?;:])+/g, '$1')
         .replace(/\s+/g, ' ')
         .trim();
     }
