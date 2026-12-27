@@ -687,8 +687,6 @@ def _run_comfyui_workflow(
     if py is None or not (COMFYUI_DIR / "main.py").is_file():
         return "Error: ComfyUI or `.venv-image` is not installed."
 
-    _stop_vision_worker()
-
     wf_path = Path(workflow_json)
     if not wf_path.is_absolute():
         wf_path = (config.workspace / wf_path).resolve()
@@ -698,7 +696,6 @@ def _run_comfyui_workflow(
         workflow = json.loads(workflow_json)
 
     out = _resolve_workspace_media_path(config.workspace, output_path, ".png")
-    _stop_vision_worker()
 
     port = _strata_port(config)
     _update_img_gen(online=False, running=True, phase="starting", percent=0, step=0, total_steps=0, message="Pausa Strata & avvio ComfyUI...")
@@ -755,7 +752,6 @@ def _run_image_generation(
         )
 
     out = _resolve_workspace_media_path(config.workspace, output_path, ".png")
-    _stop_vision_worker()
 
     model_name = str(getattr(config, "image_model", "Qwen/Qwen-Image-2.1"))
     use_comfy = backend == "comfyui" or (
@@ -1116,8 +1112,6 @@ def _run_video_generation(
             + ". Download them via `/api/hf/video-models/download` or Setup Wizard."
         )
 
-    _stop_vision_worker()
-
     has_causvid = (COMFYUI_DIR / "models" / "loras" / lora_name).is_file()
     eff_steps = steps if steps is not None else (8 if has_causvid else 20)
     eff_steps = max(4, min(eff_steps, 40))
@@ -1343,24 +1337,57 @@ def _run_inspect_image(
     if img_file is None:
         return f"Error: Image file not found: {image_path}"
 
-    if not _ensure_vision_worker(py):
-        return "Error: Persistent CPU vision worker failed to start (check logs/vision_worker.log)."
-
+    cache_dir = ROOT_DIR / "models_cache" / "huihui-ai--Huihui-Qwen3-VL-2B-Instruct-abliterated"
     q = (question or "").strip() or (
-        "Descrivi questa immagine nel dettaglio, includendo eventuali testi visibili, colori, oggetti, layout UI o errori."
+        "Descrivi questa immagine nel dettaglio in italiano, includendo ogni elemento visibile, "
+        "colori, espressioni, pose, testi, layout UI o eventuali errori."
     )
+    cmd = [
+        str(py),
+        str(PLUGIN_DIR / "vision_runner.py"),
+        "--image",
+        str(img_file),
+        "--question",
+        q,
+        "--device",
+        "cuda",
+        "--max-side",
+        "1024",
+        "--max-tokens",
+        "1280",
+        "--cache-dir",
+        str(cache_dir),
+    ]
+    env = os.environ.copy()
+    env["HF_HOME"] = str(ROOT_DIR / "models_cache" / "hf_home")
+
+    port = _strata_port(config)
+    strata_was_running = _stop_strata(port)
+    result_msg = ""
     try:
-        resp = httpx.post(
-            f"{VISION_URL}/inspect",
-            json={"image": str(img_file), "question": q, "max_tokens": 384},
-            timeout=180.0,
+        proc = subprocess.run(
+            cmd,
+            cwd=str(config.workspace),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0,
         )
-        data = resp.json()
-        if resp.status_code != 200 or not data.get("ok"):
-            return f"Error inspecting image: {data.get('error', resp.text[:400])}"
-        return str(data.get("text") or "").strip() or "No description returned by vision model."
-    except Exception as exc:
-        return f"Error calling vision worker: {exc}"
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "unknown error").strip()[-1200:]
+            result_msg = f"Error inspecting image (exit={proc.returncode}):\n{err}"
+        else:
+            result_msg = (proc.stdout or "").strip() or "No description returned by vision model."
+    except subprocess.TimeoutExpired:
+        result_msg = "Error: `inspect_image` timed out on GPU."
+    finally:
+        if strata_was_running:
+            if not _start_strata(config):
+                result_msg += f"\nWarning: Strata failed to come back online on port {port}."
+    return result_msg
 
 
 def get_schemas() -> list[dict[str, Any]]:
@@ -1424,8 +1451,8 @@ def get_schemas() -> list[dict[str, Any]]:
             "function": {
                 "name": "inspect_image",
                 "description": (
-                    "Inspect and understand an image, screenshot, or photo locally on CPU using Huihui-Qwen3-VL-2B-Instruct-abliterated "
-                    "(uncensored, never pauses or slows down Strata). Use this whenever the user attaches or asks about an image."
+                    "Inspect and understand an image, screenshot, or photo locally on RTX 4060 GPU using Huihui-Qwen3-VL-2B-Instruct-abliterated "
+                    "(uncensored, full untruncated description; automatically pauses and restarts Strata). Use this whenever the user attaches or asks about an image."
                 ),
                 "parameters": {
                     "type": "object",

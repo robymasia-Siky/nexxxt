@@ -773,8 +773,10 @@ class CodingAgent:
                     if call["name"] in {"enable_local_extension", "install_github_extension"} and not output.startswith(("Error", "Cancelled")):
                         self.refresh_system_prompt()
                         tools = self.registry.schemas()
-                if len(output) > 5500:
-                    output = output[:2500] + "\n... [output troncato per proteggere i 128k] ...\n" + output[-2500:]
+                max_tool_chars = 12000 if call["name"] == "inspect_image" else 5500
+                if len(output) > max_tool_chars:
+                    half = (max_tool_chars - 500) // 2
+                    output = output[:half] + "\n... [output troncato per proteggere i 128k] ...\n" + output[-half:]
                 self.on_event("tool_result", {"name": call["name"], "output": output[:500]})
 
                 if raw_native_calls:
