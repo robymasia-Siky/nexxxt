@@ -1254,6 +1254,60 @@ def _run_video_generation(
     return result_msg
 
 
+def _run_inspect_image(
+    config: AgentConfig,
+    image_path: str,
+    question: str = "",
+) -> str:
+    py = _find_image_python()
+    if py is None:
+        return "Error: `.venv-image` environment is not installed yet."
+
+    raw = Path(image_path.strip())
+    candidates = [raw] if raw.is_absolute() else [config.workspace / raw, ROOT_DIR / ".nexxxt_uploads" / raw, ROOT_DIR / raw]
+    img_file = next((c.resolve() for c in candidates if c.is_file()), None)
+    if img_file is None:
+        return f"Error: Image file not found: {image_path}"
+
+    cache_dir = ROOT_DIR / "models_cache" / "huihui-ai--Huihui-Qwen3-VL-2B-Instruct-abliterated"
+    q = (question or "").strip() or (
+        "Descrivi questa immagine nel dettaglio, includendo eventuali testi visibili, colori, oggetti, layout UI o errori."
+    )
+    cmd = [
+        str(py),
+        str(PLUGIN_DIR / "vision_runner.py"),
+        "--image",
+        str(img_file),
+        "--question",
+        q,
+        "--cache-dir",
+        str(cache_dir),
+    ]
+    env = os.environ.copy()
+    env["CUDA_VISIBLE_DEVICES"] = ""
+    env["HF_HOME"] = str(ROOT_DIR / "models_cache" / "hf_home")
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(config.workspace),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0,
+        )
+    except subprocess.TimeoutExpired:
+        return "Error: `inspect_image` timed out on CPU."
+
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "unknown error").strip()[-1200:]
+        return f"Error inspecting image (exit={proc.returncode}):\n{err}"
+    out = (proc.stdout or "").strip()
+    return out or "No description returned by vision model."
+
+
 def get_schemas() -> list[dict[str, Any]]:
     return [
         {
@@ -1313,6 +1367,24 @@ def get_schemas() -> list[dict[str, Any]]:
         {
             "type": "function",
             "function": {
+                "name": "inspect_image",
+                "description": (
+                    "Inspect and understand an image, screenshot, or photo locally on CPU using Huihui-Qwen3-VL-2B-Instruct-abliterated "
+                    "(uncensored, never pauses or slows down Strata). Use this whenever the user attaches or asks about an image."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "image_path": {"type": "string", "description": "Path to the image file (workspace-relative or absolute)."},
+                        "question": {"type": "string", "description": "Specific question or what to look for in the image."},
+                    },
+                    "required": ["image_path"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "run_comfyui_workflow",
                 "description": (
                     "Run a ComfyUI API workflow JSON locally via http://127.0.0.1:8188. "
@@ -1356,6 +1428,12 @@ def execute(name: str, args: dict[str, Any], config: AgentConfig) -> str:
             fps=int(args.get("fps", 16)),
             steps=int(args["steps"]) if args.get("steps") is not None else None,
             seed=int(args.get("seed", 42)),
+        )
+    if name == "inspect_image":
+        return _run_inspect_image(
+            config=config,
+            image_path=str(args["image_path"]),
+            question=str(args.get("question", "")),
         )
     if name == "run_comfyui_workflow":
         return _run_comfyui_workflow(

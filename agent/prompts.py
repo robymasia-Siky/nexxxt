@@ -49,6 +49,7 @@ def build_system_prompt(workspace: Path, read_only: bool = False, extra_instruct
             "- Email account (`send_email`, `list_emails`, `read_email`) configured via `.env`\n"
             "- Planning & approval (`propose_plan`, `update_plan`) and delegation (`spawn_subagent`, `spawn_subagents` for parallel specialist teams)\n"
             "- Auto-loading skills & plugins (`list_available_extensions`, `enable_local_extension`, `search_github_extensions`, `install_github_extension`)\n"
+            "- AI vision (`inspect_image`) — inspect user-uploaded images, screenshots, UI or generated images locally on CPU using Qwen3-VL-2B without pausing Strata; use it whenever the user attaches or asks what is inside an image\n"
             "- AI image & video generation (`generate_image`, `generate_video`, `run_comfyui_workflow`) — always pass a relative `output_path` inside the active workspace `{workspace}`; automatically pauses Strata to free GPU VRAM and restarts Strata\n"
             "- Persistent self-improving memory (`remember`, `recall`)\n"
             "- Autonomous self-repair of nexxxt's own `agent/` core (`inspect_self_logs`, `self_repair_patch` — test-gated with auto-rollback)"
