@@ -687,6 +687,8 @@ def _run_comfyui_workflow(
     if py is None or not (COMFYUI_DIR / "main.py").is_file():
         return "Error: ComfyUI or `.venv-image` is not installed."
 
+    _stop_vision_worker()
+
     wf_path = Path(workflow_json)
     if not wf_path.is_absolute():
         wf_path = (config.workspace / wf_path).resolve()
@@ -696,6 +698,7 @@ def _run_comfyui_workflow(
         workflow = json.loads(workflow_json)
 
     out = _resolve_workspace_media_path(config.workspace, output_path, ".png")
+    _stop_vision_worker()
 
     port = _strata_port(config)
     _update_img_gen(online=False, running=True, phase="starting", percent=0, step=0, total_steps=0, message="Pausa Strata & avvio ComfyUI...")
@@ -752,6 +755,7 @@ def _run_image_generation(
         )
 
     out = _resolve_workspace_media_path(config.workspace, output_path, ".png")
+    _stop_vision_worker()
 
     model_name = str(getattr(config, "image_model", "Qwen/Qwen-Image-2.1"))
     use_comfy = backend == "comfyui" or (
@@ -1112,6 +1116,8 @@ def _run_video_generation(
             + ". Download them via `/api/hf/video-models/download` or Setup Wizard."
         )
 
+    _stop_vision_worker()
+
     has_causvid = (COMFYUI_DIR / "models" / "loras" / lora_name).is_file()
     eff_steps = steps if steps is not None else (8 if has_causvid else 20)
     eff_steps = max(4, min(eff_steps, 40))
@@ -1254,6 +1260,74 @@ def _run_video_generation(
     return result_msg
 
 
+VISION_PORT = int(os.getenv("NEXXXT_VISION_PORT", "8190"))
+VISION_URL = f"http://127.0.0.1:{VISION_PORT}"
+
+
+def _is_vision_worker_online() -> bool:
+    try:
+        r = httpx.get(f"{VISION_URL}/health", timeout=1.0)
+        return r.status_code == 200
+    except Exception:
+        return False
+
+
+def _stop_vision_worker() -> None:
+    if _is_vision_worker_online():
+        _stop_port(VISION_PORT, wait_s=0.5)
+
+
+def _ensure_vision_worker(py: Path) -> bool:
+    if _is_vision_worker_online():
+        return True
+    cache_dir = ROOT_DIR / "models_cache" / "huihui-ai--Huihui-Qwen3-VL-2B-Instruct-abliterated"
+    log_dir = ROOT_DIR / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_fh = (log_dir / "vision_worker.log").open("wb")
+    env = os.environ.copy()
+    env["CUDA_VISIBLE_DEVICES"] = ""
+    env["HF_HOME"] = str(ROOT_DIR / "models_cache" / "hf_home")
+    creationflags = (
+        getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        if os.name == "nt"
+        else 0
+    )
+    proc = subprocess.Popen(
+        [
+            str(py),
+            str(PLUGIN_DIR / "vision_runner.py"),
+            "--serve",
+            "--port",
+            str(VISION_PORT),
+            "--max-side",
+            "560",
+            "--idle-timeout",
+            "600",
+            "--cache-dir",
+            str(cache_dir),
+        ],
+        cwd=str(ROOT_DIR),
+        env=env,
+        stdout=log_fh,
+        stderr=subprocess.STDOUT,
+        creationflags=creationflags,
+    )
+    deadline = time.monotonic() + 90.0
+    try:
+        while time.monotonic() < deadline:
+            if _is_vision_worker_online():
+                return True
+            if proc.poll() is not None:
+                return False
+            time.sleep(0.5)
+        return False
+    finally:
+        try:
+            log_fh.close()
+        except Exception:
+            pass
+
+
 def _run_inspect_image(
     config: AgentConfig,
     image_path: str,
@@ -1269,43 +1343,24 @@ def _run_inspect_image(
     if img_file is None:
         return f"Error: Image file not found: {image_path}"
 
-    cache_dir = ROOT_DIR / "models_cache" / "huihui-ai--Huihui-Qwen3-VL-2B-Instruct-abliterated"
+    if not _ensure_vision_worker(py):
+        return "Error: Persistent CPU vision worker failed to start (check logs/vision_worker.log)."
+
     q = (question or "").strip() or (
         "Descrivi questa immagine nel dettaglio, includendo eventuali testi visibili, colori, oggetti, layout UI o errori."
     )
-    cmd = [
-        str(py),
-        str(PLUGIN_DIR / "vision_runner.py"),
-        "--image",
-        str(img_file),
-        "--question",
-        q,
-        "--cache-dir",
-        str(cache_dir),
-    ]
-    env = os.environ.copy()
-    env["CUDA_VISIBLE_DEVICES"] = ""
-    env["HF_HOME"] = str(ROOT_DIR / "models_cache" / "hf_home")
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(config.workspace),
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=180,
-            encoding="utf-8",
-            errors="replace",
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0,
+        resp = httpx.post(
+            f"{VISION_URL}/inspect",
+            json={"image": str(img_file), "question": q, "max_tokens": 384},
+            timeout=180.0,
         )
-    except subprocess.TimeoutExpired:
-        return "Error: `inspect_image` timed out on CPU."
-
-    if proc.returncode != 0:
-        err = (proc.stderr or proc.stdout or "unknown error").strip()[-1200:]
-        return f"Error inspecting image (exit={proc.returncode}):\n{err}"
-    out = (proc.stdout or "").strip()
-    return out or "No description returned by vision model."
+        data = resp.json()
+        if resp.status_code != 200 or not data.get("ok"):
+            return f"Error inspecting image: {data.get('error', resp.text[:400])}"
+        return str(data.get("text") or "").strip() or "No description returned by vision model."
+    except Exception as exc:
+        return f"Error calling vision worker: {exc}"
 
 
 def get_schemas() -> list[dict[str, Any]]:
