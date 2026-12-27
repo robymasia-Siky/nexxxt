@@ -870,13 +870,11 @@
         </label>
         <div class="section-title" style="margin-top:6px;">Voce Neurale</div>
         <select id="voice-select" class="jarvis-select">
-          <option value="en-US-AvaMultilingualNeural" data-rate="-7%" data-pitch="-4Hz" selected>Ava Sensuale (Calda &amp; Vellutata)</option>
-          <option value="it-IT-IsabellaNeural" data-rate="-7%" data-pitch="-3Hz">Isabella Sensuale (IT, Morbida &amp; Calda)</option>
-          <option value="en-US-AvaMultilingualNeural" data-rate="+0%" data-pitch="+0Hz">Ava Multilingual (Standard)</option>
-          <option value="en-US-AndrewMultilingualNeural" data-rate="-3%" data-pitch="-2Hz">Andrew Multilingual (Maschile Calda)</option>
-          <option value="it-IT-ElsaNeural" data-rate="+0%" data-pitch="+0Hz">Elsa Neural (IT, femminile chiara)</option>
-          <option value="it-IT-GiuseppeMultilingualNeural" data-rate="+0%" data-pitch="+0Hz">Giuseppe Neural (IT, maschile naturale)</option>
-          <option value="it-IT-DiegoNeural" data-rate="+0%" data-pitch="+0Hz">Diego Neural (IT, maschile deciso)</option>
+          <option value="it-IT-ElsaNeural" selected>Elsa Neural (IT, femminile chiara)</option>
+          <option value="it-IT-IsabellaNeural">Isabella Neural (IT, femminile naturale)</option>
+          <option value="it-IT-GiuseppeMultilingualNeural">Giuseppe Neural (IT, maschile naturale)</option>
+          <option value="it-IT-DiegoNeural">Diego Neural (IT, maschile deciso)</option>
+          <option value="en-GB-RyanNeural">Ryan Neural (EN, stile Jarvis)</option>
         </select>
       </div>
     </div>
@@ -2143,35 +2141,12 @@
     }
 
     function stripForSpeech(md) {
-      let text = String(md || '')
-        // Rimuove blocchi di ragionamento interni e tag HTML/XML
-        .replace(/<think>[\s\S]*?<\/think>/gi, ' ')
-        .replace(/<[^>]+>/g, ' ')
-        // Sostituisce marker media di nexxxt con frasi naturali
-        .replace(/\[\[NEXXXT_IMAGE:[^\]]+\]\]/g, ' Ho generato l\'immagine nella chat. ')
-        .replace(/\[\[NEXXXT_VIDEO:[^\]]+\]\]/g, ' Ho generato il video nella chat. ')
-        // Sostituisce blocchi di codice
+      return md
         .replace(/```[\s\S]*?```/g, ' Ho preparato il codice nella chat. ')
-        // Link markdown [testo](url) -> testo
-        .replace(/\[([^\]]+)\]\((?:https?:\/\/|file:\/\/\/)[^)]+\)/gi, '$1')
-        // Rimuove URL grezzi
-        .replace(/https?:\/\/\S+|file:\/\/\/\S+/gi, ' ')
-        // Semplifica percorsi file lunghi (mantiene solo il nome del file)
-        .replace(/[A-Za-z]:\\[^\s,;:)"'`]+\\([^\s\\,;:)"'`]+)/g, '$1')
-        // Inline code
         .replace(/`([^`]+)`/g, '$1')
-        // Emoji e pittogrammi Unicode
-        .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D]/gu, ' ')
-        // Emoticon testuali comuni
-        .replace(/(?:^|\s)[:;]-?[)D(PpOo\/\\]+(?=\s|$)/g, ' ')
-        // Simboli markdown e tecnici letti male dal TTS
-        .replace(/[—–·|→⇄]/g, ', ')
-        .replace(/[*_#>~\[\]{}]+/g, ' ')
-        .replace(/\s+([.,!?;:])/g, '$1')
-        .replace(/([.,!?;:])\s*([.,!?;:])+/g, '$1')
+        .replace(/[*_#>~\-]+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
-      return text;
     }
 
     function splitIntoSpeechChunks(text, maxLen = 420) {
@@ -2210,14 +2185,10 @@
 
     async function playTtsChunk(chunk, voice, token) {
       if (token !== ttsCancelToken) return false;
-      const voiceSel = document.getElementById('voice-select');
-      const opt = voiceSel && voiceSel.selectedOptions ? voiceSel.selectedOptions[0] : null;
-      const rate = (opt && opt.dataset && opt.dataset.rate) ? opt.dataset.rate : '-7%';
-      const pitch = (opt && opt.dataset && opt.dataset.pitch) ? opt.dataset.pitch : '-4Hz';
       const res = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: chunk, voice, rate, pitch })
+        body: JSON.stringify({ text: chunk, voice })
       });
       if (!res.ok) throw new Error('TTS HTTP ' + res.status);
       if (token !== ttsCancelToken) return false;
@@ -2259,7 +2230,7 @@
       stopSpeaking();
       ttsAutoplayBlocked = false;
       const myToken = ++ttsCancelToken;
-      const voice = document.getElementById('voice-select').value || 'en-US-AvaMultilingualNeural';
+      const voice = document.getElementById('voice-select').value || 'it-IT-ElsaNeural';
       ttsQueue = splitIntoSpeechChunks(clean, 420);
       try {
         await unlockAudio();
