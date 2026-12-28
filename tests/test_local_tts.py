@@ -6,11 +6,22 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from agent.config import AgentConfig
-from agent.tts_local import _resolve_voice, is_local_voice
+from agent.tts_local import _resolve_voice, _split_sentences_for_prosody, is_local_voice, normalize_speech_text
 from agent.web_app import create_app
 
 
 class TestLocalTTS(unittest.TestCase):
+    def test_italian_speech_normalization_and_sentence_splitting(self) -> None:
+        norm = normalize_speech_text("nexxxt usa Qwen4 su CPU (veloce) in test_local_tts.py!", lang="it")
+        self.assertIn("next", norm)
+        self.assertIn("Quen 4", norm)
+        self.assertIn("processore", norm)
+        self.assertIn(", veloce,", norm)
+        self.assertIn("test local tts", norm)
+        segs = _split_sentences_for_prosody("Prima frase. Seconda frase?")
+        self.assertEqual(len(segs), 2)
+        self.assertGreater(segs[1][1], segs[0][1])
+
     def test_voice_resolution_and_detection(self) -> None:
         self.assertTrue(is_local_voice("kokoro:if_sara"))
         self.assertTrue(is_local_voice("kokoro:im_nicola"))

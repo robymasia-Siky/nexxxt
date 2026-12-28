@@ -2185,6 +2185,8 @@
         // Emoticon testuali comuni
         .replace(/(?:^|\s)[:;]-?[)D(PpOo\/\\]+(?=\s|$)/g, ' ')
         // Simboli markdown e tecnici letti male dal TTS + pause naturali da lettura umana
+        .replace(/\bnexxxt\b/gi, 'next')
+        .replace(/\(([^()]{1,120})\)/g, ', $1, ')
         .replace(/^\s*[-*•]\s+/gm, '. ')
         .replace(/^\s*\d+[.)]\s+/gm, '. ')
         .replace(/:\s+/g, ', ')

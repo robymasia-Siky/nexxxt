@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import threading
 import urllib.request
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import soundfile as sf
 
 MODEL_FILENAME = "kokoro-v1.0.int8.onnx"
@@ -81,16 +83,99 @@ def _resolve_voice(voice: str) -> tuple[str, str]:
     return "if_sara", "it"
 
 
+def normalize_speech_text(text: str, lang: str = "it") -> str:
+    """Normalize brand names, acronyms, code identifiers, and punctuation for human-like reading."""
+    s = (text or "").strip()
+    if not s:
+        return ""
+    s = re.sub(r"\bnexxxt\b", "next", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bqwen\s*4\b", "Quen 4", s, flags=re.IGNORECASE)
+    s = re.sub(r"\(([^()]{1,120})\)", r", \1, ", s)
+    s = re.sub(r"\.{2,}", ", ", s)
+    if lang == "it":
+        replacements = (
+            (r"\bCPU\b", "processore"),
+            (r"\bGPU\b", "scheda video"),
+            (r"\bUI\b", "interfaccia"),
+            (r"\bTTS\b", "voce"),
+            (r"\bONNX\b", "onex"),
+            (r"\bWAV\b", "audio"),
+            (r"\bJSON\b", "dati"),
+            (r"\bAPI\b", "a p i"),
+            (r"\bHTML\b", "pagina"),
+            (r"\bCSS\b", "stile"),
+            (r"\bOK\b", "ok"),
+        )
+        for pat, rep in replacements:
+            s = re.sub(pat, rep, s)
+        s = re.sub(r"(\d+(?:[.,]\d+)?)\s*ms\b", r"\1 millisecondi", s, flags=re.IGNORECASE)
+        s = re.sub(r"(\d+(?:[.,]\d+)?)\s*s\b", r"\1 secondi", s)
+        s = re.sub(r"(\d+(?:[.,]\d+)?)\s*MB\b", r"\1 megabyte", s, flags=re.IGNORECASE)
+        s = re.sub(r"(\d+(?:[.,]\d+)?)\s*GB\b", r"\1 gigabyte", s, flags=re.IGNORECASE)
+    s = re.sub(r"\b([A-Za-z0-9_-]+)\.(?:py|js|ts|tsx|json|md|html|css|wav|mp3|onnx|bin)\b", r"\1", s, flags=re.IGNORECASE)
+    s = re.sub(r"\b([a-z0-9]+)_([a-z0-9_]+)\b", lambda m: m.group(0).replace("_", " "), s)
+    s = re.sub(r"\s+([.,!?;:])", r"\1", s)
+    s = re.sub(r"([.,!?;:])\s*([.,!?;:])+", r"\1", s)
+    s = re.sub(r"\s+", " ", s).strip(" ,")
+    return s
+
+
+def _split_sentences_for_prosody(text: str) -> list[tuple[str, float]]:
+    parts = re.findall(r"[^.!?]+[.!?]*", text)
+    out: list[tuple[str, float]] = []
+    for part in parts:
+        piece = part.strip()
+        if not piece:
+            continue
+        pause_s = 0.32 if piece.endswith(("?", "!")) else 0.25
+        out.append((piece, pause_s))
+    return out or [(text, 0.0)]
+
+
+def _warm_polish(samples: np.ndarray, sample_rate: int) -> np.ndarray:
+    if samples.size == 0:
+        return samples
+    audio = samples.astype(np.float32, copy=True)
+    # Gentle fade-in/out to prevent boundary clicks
+    fade_in = min(int(sample_rate * 0.010), audio.size // 4)
+    fade_out = min(int(sample_rate * 0.015), audio.size // 4)
+    if fade_in > 1:
+        audio[:fade_in] *= np.linspace(0.0, 1.0, fade_in, dtype=np.float32)
+    if fade_out > 1:
+        audio[-fade_out:] *= np.linspace(1.0, 0.0, fade_out, dtype=np.float32)
+    # Subtle warmth smoothing (softens harsh sibilance without dulling voice)
+    alpha = 0.12
+    for i in range(1, audio.size):
+        audio[i] = audio[i] * (1.0 - alpha) + audio[i - 1] * alpha
+    return audio
+
+
 def synthesize_local_wav(text: str, voice: str = "kokoro:if_sara", speed: float = 0.78) -> bytes:
-    """Synthesize speech locally on CPU via Kokoro ONNX and return WAV bytes."""
-    clean = (text or "").strip()
+    """Synthesize speech locally on CPU via Kokoro ONNX with natural human pauses and warm tone."""
+    voice_id, lang = _resolve_voice(voice)
+    clean = normalize_speech_text(text, lang=lang)
     if not clean:
         return b""
     safe_speed = max(0.55, min(1.4, float(speed or 0.78)))
-    voice_id, lang = _resolve_voice(voice)
     kokoro = _get_kokoro()
+    segments = _split_sentences_for_prosody(clean)
+    rendered_parts: list[np.ndarray] = []
+    sr_out = 24000
     with _KOKORO_LOCK:
-        samples, sample_rate = kokoro.create(clean, voice=voice_id, speed=safe_speed, lang=lang)
+        for idx, (seg_text, pause_s) in enumerate(segments):
+            samples, sample_rate = kokoro.create(seg_text, voice=voice_id, speed=safe_speed, lang=lang)
+            sr_out = int(sample_rate)
+            polished = _warm_polish(np.asarray(samples, dtype=np.float32), sr_out)
+            if polished.size > 0:
+                rendered_parts.append(polished)
+                if idx < len(segments) - 1 and pause_s > 0:
+                    rendered_parts.append(np.zeros(int(sr_out * pause_s), dtype=np.float32))
+    if not rendered_parts:
+        return b""
+    combined = np.concatenate(rendered_parts)
+    peak = float(np.max(np.abs(combined))) if combined.size else 0.0
+    if peak > 0.0:
+        combined = combined * (0.90 / peak)
     buf = io.BytesIO()
-    sf.write(buf, samples, sample_rate, format="WAV", subtype="PCM_16")
+    sf.write(buf, combined, sr_out, format="WAV", subtype="PCM_16")
     return buf.getvalue()
