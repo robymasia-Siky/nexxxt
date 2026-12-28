@@ -60,6 +60,13 @@ def check_command_allowed(command: str) -> str | None:
 
 def run_command(config: AgentConfig, command: str, timeout: int | None = None) -> str:
     """Execute a PowerShell command in the active workspace."""
+    if re.search(r"\bpython(?:\.exe)?\b", command, re.IGNORECASE) and re.search(r"\s-c\s", command):
+        if "\n" in command or ";" in command or len(command) > 100:
+            return (
+                "ERROR: Inline 'python -c' with semicolons, newlines, or >100 chars is blocked because PowerShell "
+                "quoting/JSON truncation breaks it. Use `write_file` to create a `.py` script (e.g. `_check.py`) "
+                "and run `python _check.py` instead."
+            )
     effective_timeout = timeout or config.command_timeout
     env = os.environ.copy()
     # Prevent Windows MSBuild from leaving zombie nodeReuse workers holding stdout open forever

@@ -224,6 +224,65 @@ class TestAgentTools(unittest.TestCase):
         finally:
             core_mod.OpenAI = orig
 
+    def test_run_command_blocks_complex_inline_python(self) -> None:
+        from agent.tools.shell import run_command
+
+        res = run_command(
+            self.config,
+            'cd "C:\\test"; python -c "import wave, numpy as np; w=wave.open(\'a.wav\'); print(w.getnframes())"',
+        )
+        self.assertTrue(res.startswith("ERROR: Inline 'python -c'"))
+        self.assertIn("write_file", res)
+
+    def test_agent_stops_after_max_pivots_never_reaches_78(self) -> None:
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        import agent.core as core_mod
+
+        step = {"n": 0}
+        events: list[tuple[str, object]] = []
+
+        def fake_create(*args, **kwargs):
+            if not kwargs.get("stream"):
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Change approach."))])
+            step["n"] += 1
+            return iter(
+                [
+                    SimpleNamespace(
+                        choices=[
+                            SimpleNamespace(
+                                delta=SimpleNamespace(
+                                    content=None,
+                                    tool_calls=[
+                                        SimpleNamespace(
+                                            index=0,
+                                            id=f"call_{step['n']}",
+                                            function=SimpleNamespace(
+                                                name="read_file",
+                                                arguments=json.dumps({"path": f"missing_{step['n']}.txt"}),
+                                            ),
+                                        )
+                                    ],
+                                )
+                            )
+                        ]
+                    )
+                ]
+            )
+
+        orig = core_mod.OpenAI
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.side_effect = fake_create
+        core_mod.OpenAI = lambda *a, **k: mock_client
+        try:
+            ag = core_mod.CodingAgent(self.config, on_event=lambda k, d: events.append((k, d)))
+            reply = ag.run("Leggi file inesistenti")
+            self.assertIn("Fermato dopo 6 tentativi di auto-correzione", reply)
+            self.assertLessEqual(step["n"], 25)
+        finally:
+            core_mod.OpenAI = orig
+
 
 if __name__ == "__main__":
     unittest.main()

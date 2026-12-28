@@ -720,19 +720,33 @@ class CodingAgent:
                     return "Generazione interrotta."
 
                 if call.get("parse_error"):
+                    consecutive_errors += 1
+                    steps_since_progress += 1
                     output = (
                         f"ERROR: {call['parse_error']}. "
                         "Do NOT execute invalid/truncated JSON. Retry with valid JSON; if writing a large file, "
-                        "write a compact skeleton first with `write_file` and fill sections using `edit_file`."
+                        "write a compact skeleton first with `write_file` and fill sections using `edit_file`. "
+                        "If running Python code, write a `.py` file with `write_file` instead of `python -c`."
                     )
                     self.on_event("tool_result", {"name": call["name"], "output": output[:500]})
                     if raw_native_calls:
                         self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
                     else:
                         self.messages.append({"role": "user", "content": f"[Tool Result: {call['name']}]\n{output}"})
+                    if consecutive_errors >= 5:
+                        stop_parse_msg = (
+                            f"**Fermato dopo {consecutive_errors} errori consecutivi di formato/JSON su `{call['name']}`.**"
+                        )
+                        self.on_event("error", stop_parse_msg)
+                        self.on_event("assistant_message", stop_parse_msg)
+                        return stop_parse_msg
                     continue
 
-                sig = f"{call['name']}::{json.dumps(call['arguments'], sort_keys=True, ensure_ascii=False)}"
+                if call["name"] == "run_command":
+                    cmd_prefix = str(call["arguments"].get("command", "")).strip()[:80]
+                    sig = f"run_command_prefix::{cmd_prefix}"
+                else:
+                    sig = f"{call['name']}::{json.dumps(call['arguments'], sort_keys=True, ensure_ascii=False)}"
                 recent_signatures.append(sig)
                 used_tools.append(call["name"])
                 self.on_event("tool_call", {"name": call["name"], "arguments": call["arguments"]})
@@ -894,6 +908,14 @@ class CodingAgent:
                             consecutive_errors = 0
                             steps_since_progress = 0
                             output += f"\n\n[MANDATORY STRATEGY PIVOT #{pivot_count} — {reason_tag}]\n{pivot_hint}"
+                        else:
+                            stop_loop_msg = (
+                                f"**Fermato dopo {pivot_count - 1} tentativi di auto-correzione:** "
+                                f"`{call['name']}` continua senza progressi.\n\nUltimo esito: `{output[:300]}`"
+                            )
+                            self.on_event("error", stop_loop_msg)
+                            self.on_event("assistant_message", stop_loop_msg)
+                            return stop_loop_msg
 
                     if call["name"] == "auto_verify":
                         last_verify_failed = output.startswith("VERIFY: FAIL")
