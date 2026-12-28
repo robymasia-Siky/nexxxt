@@ -77,6 +77,7 @@ class CodingAgent:
         self.checkpoints = checkpoints
         self.stop_event = threading.Event()
         self._active_stream: Any = None
+        self._touched_files: list[str] = []
         self.plan_state = PlanState()
         self.client = OpenAI(base_url=config.base_url, api_key=config.api_key)
         self.registry = ToolRegistry(
@@ -136,6 +137,68 @@ class CodingAgent:
 
         return "\n\n".join(results[i] for i in sorted(results.keys()))
 
+    def _context_md_path(self) -> Path:
+        return self.config.workspace / "NEXXXT_CONTEXT.md"
+
+    def _read_context_md_tail(self, max_chars: int = 3500) -> str:
+        p = self._context_md_path()
+        if not p.is_file():
+            return ""
+        try:
+            txt = p.read_text(encoding="utf-8", errors="replace").strip()
+            if not txt:
+                return ""
+            if len(txt) > max_chars:
+                txt = "...(precedente in NEXXXT_CONTEXT.md)...\n" + txt[-max_chars:]
+            return f"\n\nActive Context Ledger (NEXXXT_CONTEXT.md):\n{txt}"
+        except OSError:
+            return ""
+
+    def _update_context_markdown(self, summary_text: str, mode: str) -> Path:
+        """Persist cumulative work & compaction checkpoints into NEXXXT_CONTEXT.md in the workspace."""
+        import time
+
+        p = self._context_md_path()
+        prev_history = ""
+        if p.is_file():
+            try:
+                raw = p.read_text(encoding="utf-8", errors="replace")
+                marker = "## Cronologia Compattazioni"
+                if marker in raw:
+                    prev_history = raw.split(marker, 1)[1].strip()
+            except OSError:
+                prev_history = ""
+
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        new_entry = f"### Compattazione ({mode} · {stamp})\n{summary_text.strip()}"
+        combined_history = (prev_history + "\n\n" + new_entry).strip() if prev_history else new_entry
+        if len(combined_history) > 20000:
+            combined_history = "...(troncato)...\n" + combined_history[-20000:]
+
+        plan_lines = []
+        for s in self.plan_state.steps:
+            st = s.get("status", "pending")
+            mark = "x" if st == "done" else ("~" if st == "in_progress" else " ")
+            plan_lines.append(f"- [{mark}] {s.get('title', '')} ({st})")
+        plan_block = "\n".join(plan_lines) if plan_lines else "- (nessun piano attivo)"
+
+        files_block = "\n".join(f"- `{fp}`" for fp in self._touched_files[-40:]) if self._touched_files else "- (nessun file modificato registrato)"
+
+        doc = (
+            f"# NEXXXT Context Ledger\n\n"
+            f"- **Workspace:** `{self.config.workspace}`\n"
+            f"- **Ultimo aggiornamento:** {stamp}\n\n"
+            f"## Piano Attuale\n{plan_block}\n\n"
+            f"## File Modificati / Generati\n{files_block}\n\n"
+            f"## Cronologia Compattazioni\n{combined_history}\n"
+        )
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(doc, encoding="utf-8")
+        except OSError:
+            pass
+        return p
+
     def _build_system_message(self) -> dict[str, Any]:
         extra = ""
         if not self.read_only:
@@ -144,6 +207,7 @@ class CodingAgent:
                 extra += self.memory.build_memory_prompt(self.config.workspace)
             if self.extensions is not None:
                 extra += self.extensions.build_skills_prompt()
+            extra += self._read_context_md_tail(max_chars=3200)
         return {
             "role": "system",
             "content": build_system_prompt(self.config.workspace, read_only=self.read_only, extra_instructions=extra),
@@ -239,6 +303,8 @@ class CodingAgent:
 
         keep = 2 if emergency else self.config.keep_recent_messages
         split = self._safe_split_index(keep)
+        mode = "emergency" if emergency else "summary"
+        summary_text = ""
         if split > 1:
             old_messages = self.messages[1:split]
             tail_messages = self.messages[split:]
@@ -247,7 +313,19 @@ class CodingAgent:
                 if emergency
                 else self._summarize_messages(old_messages)
             )
-            self.messages = [self.messages[0], {"role": "user", "content": summary_text}] + tail_messages
+            ctx_path = self._update_context_markdown(summary_text, mode=mode)
+            ledger_note = self._read_context_md_tail(max_chars=4500)
+            self.messages = [
+                self.messages[0],
+                {
+                    "role": "user",
+                    "content": (
+                        f"{summary_text}\n\n"
+                        f"[Context saved to `{ctx_path.name}` — read it with `read_file` if you need full prior details.]"
+                        f"{ledger_note}"
+                    ),
+                },
+            ] + tail_messages
 
         # Aggressively prune oversized tool outputs if still close to or above trigger (or in emergency mode)
         after = estimate_tokens(self.messages, active_tools)
@@ -262,12 +340,21 @@ class CodingAgent:
         if emergency and after >= int(self.config.context_limit * 0.7):
             # Last resort: keep only system prompt + compact summary + last message
             summary = self._build_deterministic_summary(self.messages[1:-1])
-            self.messages = [self.messages[0], {"role": "user", "content": summary}, self.messages[-1]]
+            ctx_path = self._update_context_markdown(summary, mode="emergency-trim")
+            ledger_note = self._read_context_md_tail(max_chars=3500)
+            self.messages = [
+                self.messages[0],
+                {"role": "user", "content": f"{summary}\n[Full ledger: `{ctx_path.name}`]{ledger_note}"},
+                self.messages[-1],
+            ]
             after = estimate_tokens(self.messages, active_tools)
+
+        if not self.read_only:
+            self.refresh_system_prompt()
 
         self.on_event(
             "context_compact",
-            {"before": before, "after": after, "limit": self.config.context_limit, "mode": "emergency" if emergency else "summary"},
+            {"before": before, "after": after, "limit": self.config.context_limit, "mode": mode},
         )
         return {"compacted": True, "before": before, "after": after, "limit": self.config.context_limit}
 
@@ -746,6 +833,11 @@ class CodingAgent:
                         steps_since_progress = 0
                     else:
                         steps_since_progress += 1
+
+                    if not is_error_output and call["name"] in {"write_file", "edit_file", "self_repair_patch", "generate_image", "generate_video"}:
+                        fp = str(call["arguments"].get("path") or call["arguments"].get("output_path") or "").strip()
+                        if fp and fp not in self._touched_files:
+                            self._touched_files.append(fp)
 
                     recent_outcomes.append(f"{call['name']} -> {output[:160]}")
                     if len(recent_outcomes) > 6:

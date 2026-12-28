@@ -14,6 +14,7 @@ build/
 .nexxxt_version.json
 .nexxxt_profile.json
 .nexxxt_settings.json
+NEXXXT_CONTEXT.md
 
 # Runtime Data & User Logs
 logs/
