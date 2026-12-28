@@ -751,82 +751,80 @@ class CodingAgent:
                 used_tools.append(call["name"])
                 self.on_event("tool_call", {"name": call["name"], "arguments": call["arguments"]})
 
-                # Detect genuine stuck loops (exact same tool + args repeated in a row)
-                if len(recent_signatures) >= 3 and recent_signatures[-1] == recent_signatures[-2] == recent_signatures[-3]:
-                    temp_override = 0.65
+                # Detect stuck loops immediately on 2 identical calls in a row
+                if len(recent_signatures) >= 2 and recent_signatures[-1] == recent_signatures[-2]:
+                    temp_override = 0.45
                     cmd_str = str(call["arguments"].get("command", "")) if call["name"] == "run_command" else ""
                     inline_py_hint = (
-                        " NEVER pass multiline `python -c` inside `run_command`. "
-                        "Instead, write a `.py` script file with `write_file` and execute it with `python script.py`."
+                        " NEVER pass inline `python -c` inside `run_command`. "
+                        "Write a `.py` script file with `write_file` and execute it with `python script.py`."
                         if ("python" in cmd_str and ("-c" in cmd_str or "\n" in cmd_str))
                         else ""
                     )
-                    if len(recent_signatures) >= 5 and len(set(recent_signatures[-5:])) == 1:
-                        pivot_count += 1
-                        if pivot_count > 5:
-                            stop_loop_msg = (
-                                f"**Fermato dopo {pivot_count - 1} tentativi di auto-correzione:** `{call['name']}` continua a ripetersi "
-                                f"senza progressi.\n\nArgomenti: `{json.dumps(call['arguments'], ensure_ascii=False)[:300]}`"
-                            )
-                            self.on_event("error", stop_loop_msg)
-                            self.on_event("assistant_message", stop_loop_msg)
-                            return stop_loop_msg
+                    pivot_count += 1
+                    if pivot_count > 3:
+                        stop_loop_msg = (
+                            f"**Fermato dopo {pivot_count - 1} tentativi di auto-correzione:** `{call['name']}` continua a ripetersi "
+                            f"senza progressi.\n\nArgomenti: `{json.dumps(call['arguments'], ensure_ascii=False)[:300]}`"
+                        )
+                        self.on_event("error", stop_loop_msg)
+                        self.on_event("assistant_message", stop_loop_msg)
+                        return stop_loop_msg
 
-                        # Autonomous self-correction pivot (no tools, higher temp to break greedy repetition)
-                        self.on_event("stream_heartbeat", {"tokens": 0, "phase": "reflecting"})
-                        self.on_event(
-                            "tool_result",
-                            {
-                                "name": "self_correction",
-                                "output": f"Auto-correzione #{pivot_count}: cambio strategia autonomo su '{call['name']}'...",
-                            },
+                    # Autonomous self-correction pivot (diagnose root cause from real error output)
+                    self.on_event("stream_heartbeat", {"tokens": 0, "phase": "reflecting"})
+                    self.on_event(
+                        "tool_result",
+                        {
+                            "name": "self_correction",
+                            "output": f"Auto-correzione immediata #{pivot_count}: analisi causa radice su '{call['name']}'...",
+                        },
+                    )
+                    pending_plan = [
+                        f"{s['title']} ({s['status']})"
+                        for s in self.plan_state.steps
+                        if s.get("status") in {"pending", "in_progress"}
+                    ]
+                    plan_ctx = f"\nActive unfinished plan steps: {', '.join(pending_plan[:5])}" if pending_plan else ""
+                    outcomes_ctx = "\n".join(recent_outcomes[-3:]) if recent_outcomes else "(no prior tool output)"
+                    try:
+                        diag_resp = self.client.chat.completions.create(
+                            model=self.config.model,
+                            messages=[
+                                {
+                                    "role": "system",
+                                    "content": (
+                                        "You are a principal software engineer diagnosing why an autonomous agent just repeated the exact same failing tool call. "
+                                        "Do NOT suggest repeating the same command. Reply concisely with:\n"
+                                        "1. ROOT CAUSE: why the previous attempt failed or stalled (based on the actual tool output).\n"
+                                        "2. NEXT ACTION: the exact DIFFERENT tool call to execute next (e.g. read_file on exact lines, search_files for real paths, or write_file + python script.py)."
+                                        + inline_py_hint
+                                    ),
+                                },
+                                {
+                                    "role": "user",
+                                    "content": (
+                                        f"Original goal: {user_prompt[:500]}{plan_ctx}\n"
+                                        f"Repeated tool: {call['name']}\n"
+                                        f"Repeated args: {json.dumps(call['arguments'], ensure_ascii=False)[:800]}\n"
+                                        f"Recent tool outputs:\n{outcomes_ctx}\n"
+                                        "Diagnose the root cause and give the exact different next step."
+                                    ),
+                                },
+                            ],
+                            temperature=0.45,
+                            max_tokens=450,
                         )
-                        pending_plan = [
-                            f"{s['title']} ({s['status']})"
-                            for s in self.plan_state.steps
-                            if s.get("status") in {"pending", "in_progress"}
-                        ]
-                        plan_ctx = f"\nActive unfinished plan steps: {', '.join(pending_plan[:5])}" if pending_plan else ""
-                        try:
-                            diag_resp = self.client.chat.completions.create(
-                                model=self.config.model,
-                                messages=[
-                                    {
-                                        "role": "system",
-                                        "content": (
-                                            "You are debugging an autonomous coding agent that is stuck repeating the exact same tool call. "
-                                            "Propose a CONCRETE, DIFFERENT approach in 2-4 bullet points to solve the root cause and finish the task."
-                                            + inline_py_hint
-                                        ),
-                                    },
-                                    {
-                                        "role": "user",
-                                        "content": (
-                                            f"Original goal: {user_prompt[:500]}{plan_ctx}\n"
-                                            f"Stuck tool: {call['name']}\n"
-                                            f"Repeated args: {json.dumps(call['arguments'], ensure_ascii=False)[:800]}\n"
-                                            "Give a completely different next action."
-                                        ),
-                                    },
-                                ],
-                                temperature=0.6,
-                                max_tokens=300,
-                            )
-                            pivot_plan = (diag_resp.choices[0].message.content or "").strip()
-                        except Exception:
-                            pivot_plan = "Inspect the actual error/files using read_file or list_dir instead of repeating the same command."
+                        pivot_plan = (diag_resp.choices[0].message.content or "").strip()
+                    except Exception:
+                        pivot_plan = "Inspect the exact error/files using read_file or search_files instead of repeating the same command."
 
-                        recent_signatures.clear()
-                        output = (
-                            f"SELF-CORRECTION PIVOT #{pivot_count}: Stop repeating '{call['name']}' with identical arguments.{inline_py_hint} "
-                            f"Follow this alternative strategy right now:\n{pivot_plan}"
-                        )
-                    else:
-                        output = (
-                            f"LOOP DETECTED: You already executed '{call['name']}' with the exact same arguments 3+ times in a row.{inline_py_hint} "
-                            "Do NOT repeat it again. Analyze the previous result, change strategy, or inspect the files directly."
-                        )
-                        self.on_event("error", f"Loop rilevato su '{call['name']}' — auto-correzione in corso.")
+                    recent_signatures.clear()
+                    consecutive_errors = 0
+                    output = (
+                        f"SELF-CORRECTION PIVOT #{pivot_count}: Blocked duplicate '{call['name']}' call.{inline_py_hint} "
+                        f"Execute this root-cause fix right now:\n{pivot_plan}"
+                    )
                 else:
                     try:
                         output = self.registry.execute(call["name"], call["arguments"])
@@ -857,13 +855,13 @@ class CodingAgent:
                     if len(recent_outcomes) > 6:
                         recent_outcomes.pop(0)
 
-                    # Force a strategy pivot if spinning on consecutive errors or 12+ read/search steps with no progress
-                    if (consecutive_errors >= 3 or steps_since_progress >= 12) and not self.stop_event.is_set():
+                    # Force a strategy pivot immediately after 2 consecutive errors or 8 steps with no progress
+                    if (consecutive_errors >= 2 or steps_since_progress >= 8) and not self.stop_event.is_set():
                         pivot_count += 1
-                        if pivot_count <= 6:
+                        if pivot_count <= 3:
                             reason_tag = (
                                 f"{consecutive_errors} errori consecutivi"
-                                if consecutive_errors >= 3
+                                if consecutive_errors >= 2
                                 else f"{steps_since_progress} step senza modifiche/progressi"
                             )
                             self.on_event("stream_heartbeat", {"tokens": 0, "phase": "reflecting"})
@@ -871,7 +869,7 @@ class CodingAgent:
                                 "tool_result",
                                 {
                                     "name": "self_correction",
-                                    "output": f"Auto-correzione #{pivot_count} ({reason_tag}): cambio strategia...",
+                                    "output": f"Auto-correzione #{pivot_count} ({reason_tag}): analisi causa radice...",
                                 },
                             )
                             try:
@@ -881,10 +879,11 @@ class CodingAgent:
                                         {
                                             "role": "system",
                                             "content": (
-                                                "You are a senior staff engineer unsticking an autonomous coding agent that is spinning without progress. "
-                                                "Give 2-3 CONCRETE, DIFFERENT steps to break the deadlock immediately: "
-                                                "if guessing paths -> use search_files once; if edit_file fails -> read exact 40 lines first; "
-                                                "if debugging a runtime crash -> add file logging + try/catch or run a minimal test instead of reading framework internals."
+                                                "You are a principal software engineer unsticking an autonomous coding agent. "
+                                                "Reply concisely with:\n"
+                                                "1. ROOT CAUSE: the exact reason the recent calls failed (wrong path, syntax, quoting, missing import, wrong API).\n"
+                                                "2. NEXT ACTION: 1-2 concrete DIFFERENT steps (if guessing paths -> search_files once; if edit_file fails -> read_file exact 40 lines; "
+                                                "if Python script needed -> write_file .py and run python script.py; if runtime crash -> minimal reproduction)."
                                             ),
                                         },
                                         {
@@ -896,14 +895,14 @@ class CodingAgent:
                                             ),
                                         },
                                     ],
-                                    temperature=0.55,
-                                    max_tokens=280,
+                                    temperature=0.45,
+                                    max_tokens=420,
                                 )
                                 pivot_hint = (diag_resp.choices[0].message.content or "").strip()
                             except Exception:
                                 pivot_hint = (
-                                    "Stop repeating reads/searches. Use search_files once to locate real paths, "
-                                    "add targeted crash/debug logging if debugging a runtime crash, and make a concrete edit."
+                                    "Stop repeating failing commands. Use search_files once to locate real paths, "
+                                    "read exact lines with read_file, or write a clean .py script with write_file."
                                 )
                             consecutive_errors = 0
                             steps_since_progress = 0

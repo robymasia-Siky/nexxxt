@@ -278,8 +278,8 @@ class TestAgentTools(unittest.TestCase):
         try:
             ag = core_mod.CodingAgent(self.config, on_event=lambda k, d: events.append((k, d)))
             reply = ag.run("Leggi file inesistenti")
-            self.assertIn("Fermato dopo 6 tentativi di auto-correzione", reply)
-            self.assertLessEqual(step["n"], 25)
+            self.assertIn("Fermato dopo 3 tentativi di auto-correzione", reply)
+            self.assertLessEqual(step["n"], 10)
         finally:
             core_mod.OpenAI = orig
 
