@@ -14,7 +14,7 @@ VOICES_FILENAME = "voices-v1.0.bin"
 BASE_DOWNLOAD_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 
 LOCAL_VOICES: dict[str, dict[str, str]] = {
-    "kokoro:if_sara": {"voice": "if_sara", "lang": "it", "label": "Sara Locale (IT, femminile espressiva)"},
+    "kokoro:if_sara": {"voice": "if_sara", "lang": "it", "label": "Sara Locale (IT, femminile calda e sensuale)"},
     "kokoro:im_nicola": {"voice": "im_nicola", "lang": "it", "label": "Nicola Locale (IT, maschile naturale)"},
     "kokoro:af_heart": {"voice": "af_heart", "lang": "en-us", "label": "Heart Locale (EN-US, femminile calda)"},
     "kokoro:af_bella": {"voice": "af_bella", "lang": "en-us", "label": "Bella Locale (EN-US, femminile espressiva)"},
@@ -81,7 +81,7 @@ def _resolve_voice(voice: str) -> tuple[str, str]:
     return "if_sara", "it"
 
 
-def synthesize_local_wav(text: str, voice: str = "kokoro:if_sara", speed: float = 1.02) -> bytes:
+def synthesize_local_wav(text: str, voice: str = "kokoro:if_sara", speed: float = 0.93) -> bytes:
     """Synthesize speech locally on CPU via Kokoro ONNX and return WAV bytes."""
     clean = (text or "").strip()
     if not clean:
