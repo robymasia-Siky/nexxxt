@@ -877,6 +877,11 @@
           <option value="it-IT-ElsaNeural">Elsa Neural (IT, Cloud)</option>
           <option value="it-IT-IsabellaNeural">Isabella Neural (IT, Cloud)</option>
         </select>
+        <div class="section-title" style="margin-top:8px;display:flex;justify-content:space-between;">
+          <span>Velocità Voce</span>
+          <span id="voice-speed-val">0.78x</span>
+        </div>
+        <input type="range" id="voice-speed" min="0.60" max="1.20" step="0.02" value="0.78" style="width:100%;accent-color:var(--accent);" oninput="document.getElementById('voice-speed-val').textContent=parseFloat(this.value).toFixed(2)+'x'" />
       </div>
     </div>
   </section>
@@ -2227,10 +2232,12 @@
 
     async function playTtsChunk(chunk, voice, token) {
       if (token !== ttsCancelToken) return false;
+      const speedEl = document.getElementById('voice-speed');
+      const speed = speedEl ? parseFloat(speedEl.value) || 0.78 : 0.78;
       const res = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: chunk, voice })
+        body: JSON.stringify({ text: chunk, voice, speed })
       });
       if (!res.ok) throw new Error('TTS HTTP ' + res.status);
       if (token !== ttsCancelToken) return false;

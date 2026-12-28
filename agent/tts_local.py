@@ -81,15 +81,16 @@ def _resolve_voice(voice: str) -> tuple[str, str]:
     return "if_sara", "it"
 
 
-def synthesize_local_wav(text: str, voice: str = "kokoro:if_sara", speed: float = 0.93) -> bytes:
+def synthesize_local_wav(text: str, voice: str = "kokoro:if_sara", speed: float = 0.78) -> bytes:
     """Synthesize speech locally on CPU via Kokoro ONNX and return WAV bytes."""
     clean = (text or "").strip()
     if not clean:
         return b""
+    safe_speed = max(0.55, min(1.4, float(speed or 0.78)))
     voice_id, lang = _resolve_voice(voice)
     kokoro = _get_kokoro()
     with _KOKORO_LOCK:
-        samples, sample_rate = kokoro.create(clean, voice=voice_id, speed=speed, lang=lang)
+        samples, sample_rate = kokoro.create(clean, voice=voice_id, speed=safe_speed, lang=lang)
     buf = io.BytesIO()
     sf.write(buf, samples, sample_rate, format="WAV", subtype="PCM_16")
     return buf.getvalue()

@@ -78,6 +78,7 @@ class TTSRequest(BaseModel):
     text: str
     voice: str = "kokoro:if_sara"
     rate: str = "+0%"
+    speed: float = 0.78
 
 
 class GitHubSearchRequest(BaseModel):
@@ -739,7 +740,7 @@ def create_app(initial_config: AgentConfig | None = None) -> FastAPI:
         from agent.tts_local import is_local_voice, synthesize_local_wav
 
         if is_local_voice(voice):
-            wav_bytes = await asyncio.to_thread(synthesize_local_wav, text[:4000], voice)
+            wav_bytes = await asyncio.to_thread(synthesize_local_wav, text[:4000], voice, speed=body.speed)
             return Response(content=wav_bytes, media_type="audio/wav")
 
         import edge_tts

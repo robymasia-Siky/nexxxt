@@ -28,7 +28,7 @@ class TestLocalTTS(unittest.TestCase):
             self.assertEqual(res.status_code, 200)
             self.assertEqual(res.headers["content-type"], "audio/wav")
             self.assertEqual(res.content, fake_wav)
-            mock_synth.assert_called_once_with("Ciao Siky, sono pronto!", "kokoro:if_sara")
+            mock_synth.assert_called_once_with("Ciao Siky, sono pronto!", "kokoro:if_sara", speed=0.78)
 
 
 if __name__ == "__main__":
