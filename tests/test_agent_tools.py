@@ -234,7 +234,7 @@ class TestAgentTools(unittest.TestCase):
         self.assertTrue(res.startswith("ERROR: Inline 'python -c'"))
         self.assertIn("write_file", res)
 
-    def test_agent_stops_after_max_pivots_never_reaches_78(self) -> None:
+    def test_agent_never_stops_on_pivots_and_escalates_to_solve(self) -> None:
         import json
         from types import SimpleNamespace
         from unittest.mock import MagicMock
@@ -247,28 +247,32 @@ class TestAgentTools(unittest.TestCase):
             if not kwargs.get("stream"):
                 return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Change approach."))])
             step["n"] += 1
-            return iter(
-                [
-                    SimpleNamespace(
-                        choices=[
-                            SimpleNamespace(
-                                delta=SimpleNamespace(
-                                    content=None,
-                                    tool_calls=[
-                                        SimpleNamespace(
-                                            index=0,
-                                            id=f"call_{step['n']}",
-                                            function=SimpleNamespace(
-                                                name="read_file",
-                                                arguments=json.dumps({"path": f"missing_{step['n']}.txt"}),
-                                            ),
-                                        )
-                                    ],
+            if step["n"] <= 7:
+                return iter(
+                    [
+                        SimpleNamespace(
+                            choices=[
+                                SimpleNamespace(
+                                    delta=SimpleNamespace(
+                                        content=None,
+                                        tool_calls=[
+                                            SimpleNamespace(
+                                                index=0,
+                                                id=f"call_{step['n']}",
+                                                function=SimpleNamespace(
+                                                    name="read_file",
+                                                    arguments=json.dumps({"path": f"missing_{step['n']}.txt"}),
+                                                ),
+                                            )
+                                        ],
+                                    )
                                 )
-                            )
-                        ]
-                    )
-                ]
+                            ]
+                        )
+                    ]
+                )
+            return iter(
+                [SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Risolto con successo!", tool_calls=None))])]
             )
 
         orig = core_mod.OpenAI
@@ -277,9 +281,12 @@ class TestAgentTools(unittest.TestCase):
         core_mod.OpenAI = lambda *a, **k: mock_client
         try:
             ag = core_mod.CodingAgent(self.config, on_event=lambda k, d: events.append((k, d)))
-            reply = ag.run("Leggi file inesistenti")
-            self.assertIn("Fermato dopo 3 tentativi di auto-correzione", reply)
-            self.assertLessEqual(step["n"], 10)
+            reply = ag.run("Risolvi senza arrenderti")
+            self.assertIn("Risolto con successo!", reply)
+            self.assertTrue(
+                any(k == "tool_result" and "RESET STRATEGIA" in str(d) for k, d in events),
+                "Expected agent to escalate with HARD RESET instead of stopping!",
+            )
         finally:
             core_mod.OpenAI = orig
 

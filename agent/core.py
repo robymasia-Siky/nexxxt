@@ -733,13 +733,13 @@ class CodingAgent:
                         self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
                     else:
                         self.messages.append({"role": "user", "content": f"[Tool Result: {call['name']}]\n{output}"})
-                    if consecutive_errors >= 5:
-                        stop_parse_msg = (
-                            f"**Fermato dopo {consecutive_errors} errori consecutivi di formato/JSON su `{call['name']}`.**"
+                    if consecutive_errors >= 3:
+                        consecutive_errors = 0
+                        output += (
+                            "\n\n[MANDATORY FORMAT RESET]: Your last 3 tool calls had invalid/truncated JSON. "
+                            "Do NOT output long inline strings or huge files in one call. "
+                            "Write a small `.py`/source file skeleton with `write_file` and edit incrementally."
                         )
-                        self.on_event("error", stop_parse_msg)
-                        self.on_event("assistant_message", stop_parse_msg)
-                        return stop_parse_msg
                     continue
 
                 if call["name"] == "run_command":
@@ -762,22 +762,19 @@ class CodingAgent:
                         else ""
                     )
                     pivot_count += 1
-                    if pivot_count > 3:
-                        stop_loop_msg = (
-                            f"**Fermato dopo {pivot_count - 1} tentativi di auto-correzione:** `{call['name']}` continua a ripetersi "
-                            f"senza progressi.\n\nArgomenti: `{json.dumps(call['arguments'], ensure_ascii=False)[:300]}`"
-                        )
-                        self.on_event("error", stop_loop_msg)
-                        self.on_event("assistant_message", stop_loop_msg)
-                        return stop_loop_msg
+                    hard_reset = pivot_count >= 3
+                    temp_override = 0.65 if hard_reset else 0.45
 
-                    # Autonomous self-correction pivot (diagnose root cause from real error output)
+                    # Autonomous self-correction pivot (never give up: escalate strategy until solved)
                     self.on_event("stream_heartbeat", {"tokens": 0, "phase": "reflecting"})
                     self.on_event(
                         "tool_result",
                         {
                             "name": "self_correction",
-                            "output": f"Auto-correzione immediata #{pivot_count}: analisi causa radice su '{call['name']}'...",
+                            "output": (
+                                f"Auto-correzione #{pivot_count} ({'RESET STRATEGIA COMPLETO' if hard_reset else 'analisi causa radice'}) "
+                                f"su '{call['name']}'..."
+                            ),
                         },
                     )
                     pending_plan = [
@@ -795,9 +792,15 @@ class CodingAgent:
                                     "role": "system",
                                     "content": (
                                         "You are a principal software engineer diagnosing why an autonomous agent just repeated the exact same failing tool call. "
-                                        "Do NOT suggest repeating the same command. Reply concisely with:\n"
+                                        "You MUST NOT give up. Do NOT suggest repeating the same command. Reply concisely with:\n"
                                         "1. ROOT CAUSE: why the previous attempt failed or stalled (based on the actual tool output).\n"
-                                        "2. NEXT ACTION: the exact DIFFERENT tool call to execute next (e.g. read_file on exact lines, search_files for real paths, or write_file + python script.py)."
+                                        "2. NEXT ACTION: the exact DIFFERENT tool call or alternative library/approach to execute next "
+                                        "(e.g. read_file on exact lines, search_files for real paths, or write_file + python script.py)."
+                                        + (
+                                            " HARD RESET: The previous approach failed 3+ times — ABANDON that approach completely and choose a simpler, guaranteed-working alternative."
+                                            if hard_reset
+                                            else ""
+                                        )
                                         + inline_py_hint
                                     ),
                                 },
@@ -855,66 +858,66 @@ class CodingAgent:
                     if len(recent_outcomes) > 6:
                         recent_outcomes.pop(0)
 
-                    # Force a strategy pivot immediately after 2 consecutive errors or 8 steps with no progress
+                    # Force a strategy pivot immediately after 2 consecutive errors or 8 steps with no progress (never give up)
                     if (consecutive_errors >= 2 or steps_since_progress >= 8) and not self.stop_event.is_set():
                         pivot_count += 1
-                        if pivot_count <= 3:
-                            reason_tag = (
-                                f"{consecutive_errors} errori consecutivi"
-                                if consecutive_errors >= 2
-                                else f"{steps_since_progress} step senza modifiche/progressi"
+                        hard_reset = pivot_count >= 3
+                        reason_tag = (
+                            f"{consecutive_errors} errori consecutivi"
+                            if consecutive_errors >= 2
+                            else f"{steps_since_progress} step senza modifiche/progressi"
+                        )
+                        self.on_event("stream_heartbeat", {"tokens": 0, "phase": "reflecting"})
+                        self.on_event(
+                            "tool_result",
+                            {
+                                "name": "self_correction",
+                                "output": (
+                                    f"Auto-correzione #{pivot_count} ({reason_tag}"
+                                    f"{' — RESET STRATEGIA' if hard_reset else ''}): analisi causa radice..."
+                                ),
+                            },
+                        )
+                        try:
+                            diag_resp = self.client.chat.completions.create(
+                                model=self.config.model,
+                                messages=[
+                                    {
+                                        "role": "system",
+                                        "content": (
+                                            "You are a principal software engineer unsticking an autonomous coding agent. "
+                                            "You MUST NOT give up. Reply concisely with:\n"
+                                            "1. ROOT CAUSE: the exact reason the recent calls failed (wrong path, syntax, quoting, missing import, wrong API).\n"
+                                            "2. NEXT ACTION: 1-2 concrete DIFFERENT steps (if guessing paths -> search_files once; if edit_file fails -> read_file exact 40 lines; "
+                                            "if Python script needed -> write_file .py and run python script.py; if a library/method fails -> switch to an alternative library or minimal working implementation)."
+                                            + (
+                                                " HARD RESET: Previous attempts failed 3+ times — ABANDON the failing approach and switch to a completely different working method."
+                                                if hard_reset
+                                                else ""
+                                            )
+                                        ),
+                                    },
+                                    {
+                                        "role": "user",
+                                        "content": (
+                                            f"Goal: {user_prompt[:500]}\n"
+                                            f"Trigger: {reason_tag}\n"
+                                            f"Recent tool outcomes:\n" + "\n".join(recent_outcomes[-4:])
+                                        ),
+                                    },
+                                ],
+                                temperature=0.65 if hard_reset else 0.45,
+                                max_tokens=420,
                             )
-                            self.on_event("stream_heartbeat", {"tokens": 0, "phase": "reflecting"})
-                            self.on_event(
-                                "tool_result",
-                                {
-                                    "name": "self_correction",
-                                    "output": f"Auto-correzione #{pivot_count} ({reason_tag}): analisi causa radice...",
-                                },
+                            pivot_hint = (diag_resp.choices[0].message.content or "").strip()
+                        except Exception:
+                            pivot_hint = (
+                                "Stop repeating failing commands. Use search_files once to locate real paths, "
+                                "read exact lines with read_file, or write a clean .py script with write_file."
                             )
-                            try:
-                                diag_resp = self.client.chat.completions.create(
-                                    model=self.config.model,
-                                    messages=[
-                                        {
-                                            "role": "system",
-                                            "content": (
-                                                "You are a principal software engineer unsticking an autonomous coding agent. "
-                                                "Reply concisely with:\n"
-                                                "1. ROOT CAUSE: the exact reason the recent calls failed (wrong path, syntax, quoting, missing import, wrong API).\n"
-                                                "2. NEXT ACTION: 1-2 concrete DIFFERENT steps (if guessing paths -> search_files once; if edit_file fails -> read_file exact 40 lines; "
-                                                "if Python script needed -> write_file .py and run python script.py; if runtime crash -> minimal reproduction)."
-                                            ),
-                                        },
-                                        {
-                                            "role": "user",
-                                            "content": (
-                                                f"Goal: {user_prompt[:500]}\n"
-                                                f"Trigger: {reason_tag}\n"
-                                                f"Recent tool outcomes:\n" + "\n".join(recent_outcomes[-4:])
-                                            ),
-                                        },
-                                    ],
-                                    temperature=0.45,
-                                    max_tokens=420,
-                                )
-                                pivot_hint = (diag_resp.choices[0].message.content or "").strip()
-                            except Exception:
-                                pivot_hint = (
-                                    "Stop repeating failing commands. Use search_files once to locate real paths, "
-                                    "read exact lines with read_file, or write a clean .py script with write_file."
-                                )
-                            consecutive_errors = 0
-                            steps_since_progress = 0
-                            output += f"\n\n[MANDATORY STRATEGY PIVOT #{pivot_count} — {reason_tag}]\n{pivot_hint}"
-                        else:
-                            stop_loop_msg = (
-                                f"**Fermato dopo {pivot_count - 1} tentativi di auto-correzione:** "
-                                f"`{call['name']}` continua senza progressi.\n\nUltimo esito: `{output[:300]}`"
-                            )
-                            self.on_event("error", stop_loop_msg)
-                            self.on_event("assistant_message", stop_loop_msg)
-                            return stop_loop_msg
+                        consecutive_errors = 0
+                        steps_since_progress = 0
+                        output += f"\n\n[MANDATORY STRATEGY PIVOT #{pivot_count} — {reason_tag}]\n{pivot_hint}"
 
                     if call["name"] == "auto_verify":
                         last_verify_failed = output.startswith("VERIFY: FAIL")
