@@ -257,10 +257,25 @@ class ExtensionManager:
         active = [s for s in self.skills.values() if s.enabled]
         if not active:
             return ""
+        priority_order = [
+            "claude-superpowers-engineering",
+            "systematic-debugging",
+            "test-driven-development",
+            "verification-before-completion",
+            "clean-code",
+            "software-architecture",
+        ]
+        priority_rank = {name: idx for idx, name in enumerate(priority_order)}
+        active.sort(key=lambda s: (priority_rank.get(s.name, len(priority_order)), s.name))
+
         blocks = ["\n\nActive Skills & Plugin Instructions:"]
-        budget = 6000
+        budget = 24000
+        per_skill_cap = 3600
         for sk in active:
-            chunk = f"\n### Skill: {sk.name}\n{sk.content}\n"
+            content = sk.content.strip()
+            if len(content) > per_skill_cap:
+                content = content[:per_skill_cap] + "\n... (skill truncated)"
+            chunk = f"\n### Skill: {sk.name}\n{content}\n"
             if len(chunk) > budget:
                 chunk = chunk[:budget] + "\n... (truncated)"
             blocks.append(chunk)

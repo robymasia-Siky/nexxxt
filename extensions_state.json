@@ -1,5 +1,6 @@
 {
   "enabled_skills": [
+    "claude-superpowers-engineering",
     "audio-plugin-dsp-juce",
     "audio-plugin-validators/check-codesign",
     "audio-plugin-validators/validate-pluginval",

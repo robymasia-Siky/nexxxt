@@ -181,6 +181,23 @@ def execute(name, args, config):
             self.assertIn("ComfyUI", res2)
             self.assertEqual(comfy_events, ["stop_strata", "start_comfyui", "submit_wf", "stop_comfyui", "start_strata"])
 
+    def test_build_skills_prompt_prioritizes_superpowers_and_keeps_core_skills(self) -> None:
+        repo_ext = ExtensionManager(root_dir=Path(__file__).resolve().parents[1])
+        prompt = repo_ext.build_skills_prompt()
+        for required in (
+            "### Skill: claude-superpowers-engineering",
+            "### Skill: systematic-debugging",
+            "### Skill: test-driven-development",
+            "### Skill: verification-before-completion",
+            "### Skill: clean-code",
+            "### Skill: software-architecture",
+        ):
+            self.assertIn(required, prompt)
+        self.assertLess(
+            prompt.index("### Skill: claude-superpowers-engineering"),
+            prompt.index("### Skill: clean-code"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

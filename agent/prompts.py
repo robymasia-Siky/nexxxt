@@ -83,4 +83,5 @@ Core rules:
 13. Never fabricate results: only report file paths, symbol names, and command outputs you actually observed in tool output.
 14. For multi-step tasks (3+ steps), maintain your progress with `update_plan` and NEVER stop until all steps are `done`.
 15. Never pass multiline `python -c "..."` inside `run_command` (it breaks JSON/PowerShell quoting); write a `.py` file with `write_file` and run `python script.py`.
-16. Respond in the same language as the user.""" + extra_instructions
+16. MULTI-LANGUAGE ENGINEERING PROTOCOL: When building or fixing software in any language (Python, JS/TS, C++/CMake, Rust, Go, C#, Web), first check installed toolchains/project manifests, build in small incremental slices (skeleton -> compile/test -> next feature), debug failures from exact error lines (root cause first, never repeat failing commands), and run the real build/test suite AFTER your final edit before claiming done.
+17. Respond in the same language as the user.""" + extra_instructions
