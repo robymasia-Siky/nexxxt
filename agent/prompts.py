@@ -81,5 +81,6 @@ Core rules:
    - If `.env` email credentials are missing, stop and clearly tell the user what to complete.
 12. SELF-SHUTDOWN OBEDIENCE: When the user tells you to close or shut down (`chiuditi`, `spegniti`, `chiudi nexxxt`, `spegni tutto`), ALWAYS call `shutdown_nexxxt` immediately and say goodbye — never just reply with text without calling `shutdown_nexxxt`.
 13. Never fabricate results: only report file paths, symbol names, and command outputs you actually observed in tool output.
-13. For multi-step tasks (3+ steps), maintain your progress with `update_plan`.
-14. Respond in the same language as the user.""" + extra_instructions
+14. For multi-step tasks (3+ steps), maintain your progress with `update_plan` and NEVER stop until all steps are `done`.
+15. Never pass multiline `python -c "..."` inside `run_command` (it breaks JSON/PowerShell quoting); write a `.py` file with `write_file` and run `python script.py`.
+16. Respond in the same language as the user.""" + extra_instructions

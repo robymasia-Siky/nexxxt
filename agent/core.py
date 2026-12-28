@@ -360,7 +360,11 @@ class CodingAgent:
         except Exception:
             pass
 
-    def _stream_completion(self, tools: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], bool]:
+    def _stream_completion(
+        self,
+        tools: list[dict[str, Any]],
+        temperature_override: float | None = None,
+    ) -> tuple[str, list[dict[str, Any]], bool]:
         """Stream token-by-token from Strata, collecting text and tool calls. Returns (content, tool_calls, stopped)."""
         content_parts: list[str] = []
         tc_map: dict[int, dict[str, str]] = {}
@@ -372,7 +376,7 @@ class CodingAgent:
             messages=self.messages,
             tools=tools,
             tool_choice="auto",
-            temperature=self.config.temperature,
+            temperature=temperature_override if temperature_override is not None else self.config.temperature,
             max_tokens=self.config.max_tokens,
             stream=True,
         )
@@ -468,9 +472,11 @@ class CodingAgent:
         pivot_count = 0
         empty_retries = 0
         verify_nudges = 0
+        plan_nudges = 0
         last_verify_failed = False
         consecutive_errors = 0
         steps_since_progress = 0
+        temp_override: float | None = None
 
         for step_idx in range(self.config.max_iterations):
             if self.stop_event.is_set():
@@ -481,8 +487,10 @@ class CodingAgent:
             self.compact(force=False, tools=tools)
             self.on_event("token_usage", self.get_token_usage(tools))
 
+            cur_temp = temp_override
+            temp_override = None
             try:
-                content, raw_native_calls, stopped = self._stream_completion(tools)
+                content, raw_native_calls, stopped = self._stream_completion(tools, temperature_override=cur_temp)
             except Exception as exc:
                 err_str = str(exc).lower()
                 if ("context window" in err_str or "context length" in err_str or "no room to answer" in err_str) and not self.stop_event.is_set():
@@ -586,6 +594,27 @@ class CodingAgent:
                         }
                     )
                     continue
+                pending_plan = [
+                    s for s in self.plan_state.steps if s.get("status") in {"pending", "in_progress"}
+                ]
+                if pending_plan and plan_nudges < 4 and not self.stop_event.is_set():
+                    plan_nudges += 1
+                    plan_summary = "; ".join(f"{s['title']} ({s['status']})" for s in pending_plan[:6])
+                    self.on_event(
+                        "error",
+                        f"Piano non ancora completato ({len(pending_plan)} step rimanenti) — proseguo automaticamente...",
+                    )
+                    self.messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Your active plan still has unfinished steps: {plan_summary}. "
+                                "Do NOT stop here. Continue executing the next unfinished step now using tools, "
+                                "and keep `update_plan` updated until all steps are `done`."
+                            ),
+                        }
+                    )
+                    continue
                 empty_retries = 0
                 self.on_event("assistant_message", clean)
                 if len(used_tools) >= 2 and not self.stop_event.is_set():
@@ -623,11 +652,19 @@ class CodingAgent:
 
                 # Detect genuine stuck loops (exact same tool + args repeated in a row)
                 if len(recent_signatures) >= 3 and recent_signatures[-1] == recent_signatures[-2] == recent_signatures[-3]:
+                    temp_override = 0.65
+                    cmd_str = str(call["arguments"].get("command", "")) if call["name"] == "run_command" else ""
+                    inline_py_hint = (
+                        " NEVER pass multiline `python -c` inside `run_command`. "
+                        "Instead, write a `.py` script file with `write_file` and execute it with `python script.py`."
+                        if ("python" in cmd_str and ("-c" in cmd_str or "\n" in cmd_str))
+                        else ""
+                    )
                     if len(recent_signatures) >= 5 and len(set(recent_signatures[-5:])) == 1:
                         pivot_count += 1
                         if pivot_count > 5:
                             stop_loop_msg = (
-                                f"**Fermato dopo 3 tentativi di auto-correzione:** `{call['name']}` continua a ripetersi "
+                                f"**Fermato dopo {pivot_count - 1} tentativi di auto-correzione:** `{call['name']}` continua a ripetersi "
                                 f"senza progressi.\n\nArgomenti: `{json.dumps(call['arguments'], ensure_ascii=False)[:300]}`"
                             )
                             self.on_event("error", stop_loop_msg)
@@ -643,6 +680,12 @@ class CodingAgent:
                                 "output": f"Auto-correzione #{pivot_count}: cambio strategia autonomo su '{call['name']}'...",
                             },
                         )
+                        pending_plan = [
+                            f"{s['title']} ({s['status']})"
+                            for s in self.plan_state.steps
+                            if s.get("status") in {"pending", "in_progress"}
+                        ]
+                        plan_ctx = f"\nActive unfinished plan steps: {', '.join(pending_plan[:5])}" if pending_plan else ""
                         try:
                             diag_resp = self.client.chat.completions.create(
                                 model=self.config.model,
@@ -652,19 +695,20 @@ class CodingAgent:
                                         "content": (
                                             "You are debugging an autonomous coding agent that is stuck repeating the exact same tool call. "
                                             "Propose a CONCRETE, DIFFERENT approach in 2-4 bullet points to solve the root cause and finish the task."
+                                            + inline_py_hint
                                         ),
                                     },
                                     {
                                         "role": "user",
                                         "content": (
-                                            f"Original goal: {user_prompt[:500]}\n"
+                                            f"Original goal: {user_prompt[:500]}{plan_ctx}\n"
                                             f"Stuck tool: {call['name']}\n"
                                             f"Repeated args: {json.dumps(call['arguments'], ensure_ascii=False)[:800]}\n"
                                             "Give a completely different next action."
                                         ),
                                     },
                                 ],
-                                temperature=0.5,
+                                temperature=0.6,
                                 max_tokens=300,
                             )
                             pivot_plan = (diag_resp.choices[0].message.content or "").strip()
@@ -673,12 +717,12 @@ class CodingAgent:
 
                         recent_signatures.clear()
                         output = (
-                            f"SELF-CORRECTION PIVOT #{pivot_count}: Stop repeating '{call['name']}' with identical arguments. "
+                            f"SELF-CORRECTION PIVOT #{pivot_count}: Stop repeating '{call['name']}' with identical arguments.{inline_py_hint} "
                             f"Follow this alternative strategy right now:\n{pivot_plan}"
                         )
                     else:
                         output = (
-                            f"LOOP DETECTED: You already executed '{call['name']}' with the exact same arguments 3+ times in a row. "
+                            f"LOOP DETECTED: You already executed '{call['name']}' with the exact same arguments 3+ times in a row.{inline_py_hint} "
                             "Do NOT repeat it again. Analyze the previous result, change strategy, or inspect the files directly."
                         )
                         self.on_event("error", f"Loop rilevato su '{call['name']}' — auto-correzione in corso.")

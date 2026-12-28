@@ -184,6 +184,46 @@ class TestAgentTools(unittest.TestCase):
         finally:
             core_mod.OpenAI = orig
 
+    def test_agent_continues_when_plan_has_unfinished_steps(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        import agent.core as core_mod
+
+        step = {"n": 0}
+        events: list[tuple[str, object]] = []
+
+        def fake_create(*args, **kwargs):
+            step["n"] += 1
+            if step["n"] == 1:
+                return iter([SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Ho fatto solo il passo 1.", tool_calls=None))])])
+            return iter([SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Tutti gli step completati!", tool_calls=None))])])
+
+        orig = core_mod.OpenAI
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.side_effect = fake_create
+        core_mod.OpenAI = lambda *a, **k: mock_client
+        try:
+            ag = core_mod.CodingAgent(self.config, on_event=lambda k, d: events.append((k, d)))
+            ag.plan_state.steps = [
+                {"title": "Step 1", "status": "done"},
+                {"title": "Step 2", "status": "pending"},
+            ]
+            # Simulate second turn marking Step 2 done
+            def side_effect(*a, **k):
+                res = fake_create(*a, **k)
+                if step["n"] >= 2:
+                    ag.plan_state.steps[1]["status"] = "done"
+                return res
+            mock_client.chat.completions.create.side_effect = side_effect
+            reply = ag.run("Completa il piano")
+            self.assertIn("Tutti gli step completati!", reply)
+            self.assertTrue(
+                any(k == "error" and "Piano non ancora completato" in str(d) for k, d in events),
+                "Expected agent to nudge when plan still has pending steps!",
+            )
+        finally:
+            core_mod.OpenAI = orig
+
 
 if __name__ == "__main__":
     unittest.main()
