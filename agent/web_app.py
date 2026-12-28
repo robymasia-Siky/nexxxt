@@ -76,7 +76,7 @@ class ExtensionRemove(BaseModel):
 
 class TTSRequest(BaseModel):
     text: str
-    voice: str = "it-IT-ElsaNeural"
+    voice: str = "kokoro:if_sara"
     rate: str = "+0%"
 
 
@@ -732,12 +732,18 @@ def create_app(initial_config: AgentConfig | None = None) -> FastAPI:
 
     @app.post("/api/tts")
     async def synthesize_speech(body: TTSRequest) -> Response:
-        import edge_tts
-
         text = (body.text or "").strip()
         if not text:
-            return Response(content=b"", media_type="audio/mpeg", status_code=400)
-        voice = (body.voice or "it-IT-ElsaNeural").strip()
+            return Response(content=b"", media_type="audio/wav", status_code=400)
+        voice = (body.voice or "kokoro:if_sara").strip()
+        from agent.tts_local import is_local_voice, synthesize_local_wav
+
+        if is_local_voice(voice):
+            wav_bytes = await asyncio.to_thread(synthesize_local_wav, text[:4000], voice)
+            return Response(content=wav_bytes, media_type="audio/wav")
+
+        import edge_tts
+
         communicate = edge_tts.Communicate(text=text[:4000], voice=voice, rate=body.rate or "+0%")
         chunks: list[bytes] = []
         async for chunk in communicate.stream():

@@ -35,6 +35,8 @@ memory/
 # Heavy Local AI Models & ComfyUI Installation (auto-installed via Onboarding Wizard)
 ComfyUI/
 models_cache/
+models/tts/
+*.onnx
 *.safetensors
 *.gguf
 *.ckpt

@@ -868,13 +868,14 @@
           <span>Hands-Free (continuo)</span>
           <input type="checkbox" id="handsfree-toggle" checked />
         </label>
-        <div class="section-title" style="margin-top:6px;">Voce Neurale</div>
+        <div class="section-title" style="margin-top:6px;">Voce Neurale (Locale CPU)</div>
         <select id="voice-select" class="jarvis-select">
-          <option value="it-IT-ElsaNeural" selected>Elsa Neural (IT, femminile chiara)</option>
-          <option value="it-IT-IsabellaNeural">Isabella Neural (IT, femminile naturale)</option>
-          <option value="it-IT-GiuseppeMultilingualNeural">Giuseppe Neural (IT, maschile naturale)</option>
-          <option value="it-IT-DiegoNeural">Diego Neural (IT, maschile deciso)</option>
-          <option value="en-GB-RyanNeural">Ryan Neural (EN, stile Jarvis)</option>
+          <option value="kokoro:if_sara" selected>Sara Locale (IT, femminile espressiva)</option>
+          <option value="kokoro:im_nicola">Nicola Locale (IT, maschile naturale)</option>
+          <option value="kokoro:af_heart">Heart Locale (EN, femminile calda)</option>
+          <option value="kokoro:bm_george">George Locale (EN, stile Jarvis)</option>
+          <option value="it-IT-ElsaNeural">Elsa Neural (IT, Cloud)</option>
+          <option value="it-IT-IsabellaNeural">Isabella Neural (IT, Cloud)</option>
         </select>
       </div>
     </div>
@@ -2178,7 +2179,10 @@
         .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D]/gu, ' ')
         // Emoticon testuali comuni
         .replace(/(?:^|\s)[:;]-?[)D(PpOo\/\\]+(?=\s|$)/g, ' ')
-        // Simboli markdown e tecnici letti male dal TTS
+        // Simboli markdown e tecnici letti male dal TTS + pause naturali da lettura umana
+        .replace(/^\s*[-*•]\s+/gm, '. ')
+        .replace(/^\s*\d+[.)]\s+/gm, '. ')
+        .replace(/:\s+/g, ', ')
         .replace(/[—–·|→⇄]/g, ', ')
         .replace(/[*_#>~\[\]{}]+/g, ' ')
         .replace(/\s+([.,!?;:])/g, '$1')
@@ -2268,7 +2272,7 @@
       stopSpeaking();
       ttsAutoplayBlocked = false;
       const myToken = ++ttsCancelToken;
-      const voice = document.getElementById('voice-select').value || 'it-IT-ElsaNeural';
+      const voice = document.getElementById('voice-select').value || 'kokoro:if_sara';
       ttsQueue = splitIntoSpeechChunks(clean, 420);
       try {
         await unlockAudio();
