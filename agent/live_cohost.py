@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import time
 import uuid
 from typing import Any, Callable
@@ -24,6 +25,7 @@ class LiveCoHostManager:
         self.broadcast_fn = broadcast_fn
         self.running = False
         self.tiktok_username = ""
+        self.euler_api_key = ""
         self.telegram_bot_token = ""
         self.telegram_reply_back = True
         self.cooldown_seconds = 4.0
@@ -235,11 +237,14 @@ class LiveCoHostManager:
     async def _tiktok_loop(self, username: str) -> None:
         try:
             from TikTokLive import TikTokLiveClient
+            from TikTokLive.client.web.web_settings import WebDefaults
             from TikTokLive.events import CommentEvent, ConnectEvent, FollowEvent, GiftEvent, JoinEvent
         except Exception as exc:
             self.last_error = f"TikTokLive non disponibile: {exc}"
             self._emit({"type": "live_status", "data": self.status()})
             return
+
+        WebDefaults.tiktok_sign_api_key = self.euler_api_key or None
 
         clean_user = username.strip().lstrip("@")
         last_join_ts = 0.0
@@ -359,9 +364,11 @@ class LiveCoHostManager:
         cooldown_seconds: float = 4.0,
         persona_prompt: str = "",
         telegram_reply_back: bool = True,
+        euler_api_key: str = "",
     ) -> dict[str, Any]:
         await self.stop()
         self.tiktok_username = tiktok_username.strip().lstrip("@")
+        self.euler_api_key = (euler_api_key or os.getenv("EULER_API_KEY", "")).strip()
         self.telegram_bot_token = telegram_bot_token.strip()
         self.cooldown_seconds = max(1.0, min(float(cooldown_seconds or 4.0), 30.0))
         self.persona_prompt = persona_prompt.strip()

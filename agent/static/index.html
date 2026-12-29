@@ -892,6 +892,7 @@
           <span id="live-status-badge" style="font-size:10px;color:var(--muted);">OFF</span>
         </div>
         <input type="text" id="live-tiktok" placeholder="TikTok @username (es. siky_live)" style="width:100%;margin-bottom:6px;font-size:12px;" />
+        <input type="password" id="live-euler-key" placeholder="EulerStream API Key (opzionale, gratis)" style="width:100%;margin-bottom:6px;font-size:12px;" />
         <input type="password" id="live-telegram" placeholder="Telegram Bot Token (@BotFather)" style="width:100%;margin-bottom:6px;font-size:12px;" />
         <label class="toggle" style="margin-bottom:6px;">
           <span style="font-size:11px;">Leggi risposte in diretta</span>
@@ -3035,6 +3036,10 @@
       if (ttEl && !ttEl.value) {
         ttEl.value = localStorage.getItem('nexxxt_live_tiktok') || '';
       }
+      const ekEl = document.getElementById('live-euler-key');
+      if (ekEl && !ekEl.value) {
+        ekEl.value = localStorage.getItem('nexxxt_euler_key') || '';
+      }
     })();
 
     async function autoConnectSaraLive() {
@@ -3044,6 +3049,9 @@
         ttEl.value = tiktok_username;
         localStorage.setItem('nexxxt_live_tiktok', tiktok_username);
       }
+      const ekEl = document.getElementById('live-euler-key');
+      const euler_api_key = (ekEl?.value || '').trim();
+      if (euler_api_key) localStorage.setItem('nexxxt_euler_key', euler_api_key);
       const telegram_bot_token = (document.getElementById('live-telegram')?.value || '').trim();
       if (!tiktok_username && !telegram_bot_token) {
         if (ttEl) ttEl.focus();
@@ -3057,7 +3065,7 @@
       const res = await fetch('/api/live/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tiktok_username, telegram_bot_token, cooldown_seconds: 3.0 })
+        body: JSON.stringify({ tiktok_username, telegram_bot_token, euler_api_key, cooldown_seconds: 3.0 })
       });
       if (res.ok) renderLiveStatus(await res.json());
     }

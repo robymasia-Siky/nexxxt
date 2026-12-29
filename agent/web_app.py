@@ -126,6 +126,7 @@ class LiveStartRequest(BaseModel):
     cooldown_seconds: float = 4.0
     persona_prompt: str = ""
     telegram_reply_back: bool = True
+    euler_api_key: str = ""
 
 
 class LiveTestMessageRequest(BaseModel):
@@ -1133,6 +1134,7 @@ def create_app(initial_config: AgentConfig | None = None) -> FastAPI:
             cooldown_seconds=body.cooldown_seconds,
             persona_prompt=body.persona_prompt,
             telegram_reply_back=body.telegram_reply_back,
+            euler_api_key=body.euler_api_key,
         )
 
     @app.post("/api/live/stop")
