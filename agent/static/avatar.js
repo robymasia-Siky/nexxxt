@@ -286,20 +286,8 @@
       ctx.rotate(tilt);
       ctx.translate(-w * 0.5, -h * 0.5);
 
-      // 1. Base photorealistic portrait
+      // 1. Base photorealistic portrait (clean, zero artificial mouth-slit distortion)
       ctx.drawImage(this.img, drawX, drawY, side, side);
-
-      // 2. Seamless per-pixel 2D Gaussian warped mouth patch (zero seams, zero black lines)
-      if (this.mouthOpen > 0.015 && this.mouthPatch) {
-        this._renderWarpedMouthPatch();
-        ctx.drawImage(
-          this.mouthPatch.offCanvas,
-          drawX + side * 0.36,
-          drawY + side * 0.45,
-          side * 0.28,
-          side * 0.19
-        );
-      }
 
       // 3. Natural blinking using real upper-eyelid skin texture
       if (this.blinkAmount > 0.03) {
