@@ -1119,7 +1119,7 @@ def create_app(initial_config: AgentConfig | None = None) -> FastAPI:
 
     @app.get("/obs-avatar")
     async def obs_avatar_page() -> FileResponse:
-        return FileResponse(static_dir / "obs_avatar.html")
+        return FileResponse(STATIC_DIR / "obs_avatar.html")
 
     @app.get("/api/live/status")
     async def live_status() -> dict[str, Any]:
