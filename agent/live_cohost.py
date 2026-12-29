@@ -134,7 +134,8 @@ class LiveCoHostManager:
                 {"role": "user", "content": user_msg},
             ],
             temperature=0.72,
-            max_tokens=140,
+            max_tokens=240,
+            extra_body={"reasoning_budget_tokens": 0},
         )
         return (resp.choices[0].message.content or "").strip()
 
