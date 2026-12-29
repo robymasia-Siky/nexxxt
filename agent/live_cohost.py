@@ -112,7 +112,12 @@ class LiveCoHostManager:
             "- NON usare asterischi, markdown, hashtag o elenchi puntati."
             + custom_persona
         )
-        if event_type == "gift":
+        if event_type == "regia":
+            user_msg = (
+                f"[ORDINE DI REGIA DA SIKY IN DIRETTA LIVE]: {text}. "
+                "Eseguilo subito parlando direttamente al pubblico in prima persona come Sara, in modo naturale, garbato e sensuale."
+            )
+        elif event_type == "gift":
             user_msg = f"[IN DIRETTA {platform.upper()}] {user} ti ha appena mandato un regalo in live: {text}. Ringrazialo in modo caldo e sensuale e invita tutti a fare domande."
         elif event_type == "follow":
             user_msg = f"[IN DIRETTA {platform.upper()}] {user} ha appena iniziato a seguirti in live! Salutalo con fascino e invitalo a fare una domanda in chat."
@@ -150,7 +155,7 @@ class LiveCoHostManager:
             except asyncio.TimeoutError:
                 continue
             now = time.monotonic()
-            wait_s = self.cooldown_seconds - (now - self._last_reply_ts)
+            wait_s = 0.0 if item.get("event_type") == "regia" else (self.cooldown_seconds - (now - self._last_reply_ts))
             if wait_s > 0:
                 await asyncio.sleep(wait_s)
             if not self.running:

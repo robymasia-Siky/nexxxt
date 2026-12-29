@@ -897,6 +897,10 @@
           <span style="font-size:11px;">Leggi risposte in diretta</span>
           <input type="checkbox" id="live-autospeak" checked />
         </label>
+        <label class="toggle" style="margin-bottom:6px;" title="Quando la live è attiva, i messaggi in chat diventano ordini diretti per Sara">
+          <span style="font-size:11px;">Chat = Ordini a Sara (in Live)</span>
+          <input type="checkbox" id="live-regia-toggle" checked />
+        </label>
         <div class="row" style="margin-top:0;gap:6px;">
           <button class="primary" onclick="startLiveCohost()" style="flex:1;font-size:11px;padding:5px;">Avvia Live</button>
           <button onclick="stopLiveCohost()" style="flex:1;font-size:11px;padding:5px;">Ferma</button>
@@ -1537,12 +1541,24 @@
     });
 
     function sendMessage() {
-      if (!ws || ws.readyState !== 1) return;
       const input = document.getElementById('prompt');
       const text = input.value.trim();
       if (!text && !pendingAttachments.length) return;
 
-      // Claude Code-style instant slash commands
+      // Live Regia Mode: when Live Co-Host is running, chat messages become direct live orders for Sara
+      if (liveIsRunning && document.getElementById('live-regia-toggle')?.checked && !pendingAttachments.length && !text.startsWith('/')) {
+        input.value = '';
+        appendMessage('user', text);
+        fetch('/api/live/test_message', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ platform: 'regia', user: 'Siky', text, event_type: 'regia' })
+        }).catch(() => {});
+        return;
+      }
+
+      if (!ws || ws.readyState !== 1) return;
+
       if (text.startsWith('/') && !pendingAttachments.length) {
         const cmd = text.split(/\s+/)[0].toLowerCase();
         if (cmd === '/clear' || cmd === '/new') {
@@ -2985,9 +3001,11 @@
   <script src="/static/avatar.js?v=9"></script>
   <script>
     let liveWs = null;
+    let liveIsRunning = false;
     function renderLiveStatus(st) {
       const badge = document.getElementById('live-status-badge');
       if (!badge || !st) return;
+      liveIsRunning = Boolean(st.running);
       if (!st.running) {
         badge.textContent = 'OFF';
         badge.style.color = 'var(--muted)';
@@ -3047,6 +3065,9 @@
             appendLiveFeed(`<b>[${msg.data.platform}] ${msg.data.user}:</b> ${msg.data.text}`);
           } else if (msg.type === 'live_cohost_reply' && msg.data) {
             appendLiveFeed(`<span style="color:#79c0ff"><b>Sara:</b> ${msg.data.reply}</span>`);
+            if (msg.data.platform === 'regia' && typeof appendMessage === 'function') {
+              appendMessage('assistant', `**[Sara in Diretta]:** ${msg.data.reply}`);
+            }
             if (document.getElementById('live-autospeak')?.checked) {
               unlockAudio();
               speakText(msg.data.reply);
