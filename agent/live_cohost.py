@@ -250,6 +250,7 @@ class LiveCoHostManager:
                         greeted_users.clear()
                     self.enqueue_message("tiktok", uname, "è entrato in live", event_type="join")
 
+            backoff_s = 10.0
             try:
                 await client.start()
             except asyncio.CancelledError:
@@ -257,14 +258,20 @@ class LiveCoHostManager:
                 self._emit({"type": "live_status", "data": self.status()})
                 return
             except Exception as exc:
-                self.last_error = f"TikTok Live (@{clean_user}): {exc}"
+                err_txt = str(exc)
+                self.last_error = f"TikTok Live (@{clean_user}): {err_txt}"
+                low = err_txt.lower()
+                if "rate_limit" in low or "too many connections" in low:
+                    backoff_s = 60.0
+                elif "offline" in low:
+                    backoff_s = 20.0
             finally:
                 self.tiktok_connected = False
                 self._emit({"type": "live_status", "data": self.status()})
 
             if not self.running:
                 break
-            await asyncio.sleep(5.0)
+            await asyncio.sleep(backoff_s)
 
     async def _telegram_loop(self, token: str) -> None:
         offset = 0
