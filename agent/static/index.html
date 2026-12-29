@@ -3033,18 +3033,22 @@
     (function restoreLiveInputs() {
       const ttEl = document.getElementById('live-tiktok');
       if (ttEl && !ttEl.value) {
-        ttEl.value = localStorage.getItem('nexxxt_live_tiktok') || 'sikyproduction';
+        ttEl.value = localStorage.getItem('nexxxt_live_tiktok') || '';
       }
     })();
 
     async function autoConnectSaraLive() {
       const ttEl = document.getElementById('live-tiktok');
-      const tiktok_username = (ttEl?.value || 'sikyproduction').trim() || 'sikyproduction';
-      if (ttEl) {
+      const tiktok_username = (ttEl?.value || '').trim();
+      if (ttEl && tiktok_username) {
         ttEl.value = tiktok_username;
         localStorage.setItem('nexxxt_live_tiktok', tiktok_username);
       }
       const telegram_bot_token = (document.getElementById('live-telegram')?.value || '').trim();
+      if (!tiktok_username && !telegram_bot_token) {
+        if (ttEl) ttEl.focus();
+        return;
+      }
       const autoSpeak = document.getElementById('live-autospeak');
       const regia = document.getElementById('live-regia-toggle');
       if (autoSpeak) autoSpeak.checked = true;
