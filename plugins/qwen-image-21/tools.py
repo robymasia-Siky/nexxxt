@@ -1065,10 +1065,10 @@ def _run_video_generation(
     prompt: str,
     output_path: str,
     input_image: str = "",
-    width: int = 832,
-    height: int = 480,
-    frames: int = 161,
-    fps: int = 16,
+    width: int = 640,
+    height: int = 368,
+    frames: int = 121,
+    fps: int = 12,
     steps: int | None = None,
     seed: int = 42,
 ) -> str:
@@ -1113,8 +1113,12 @@ def _run_video_generation(
         )
 
     has_causvid = (COMFYUI_DIR / "models" / "loras" / lora_name).is_file()
-    eff_steps = steps if steps is not None else (8 if has_causvid else 20)
-    eff_steps = max(4, min(eff_steps, 40))
+    if has_causvid:
+        eff_steps = steps if steps is not None else 4
+        eff_steps = max(4, min(eff_steps, 6))
+    else:
+        eff_steps = steps if steps is not None else 16
+        eff_steps = max(4, min(eff_steps, 30))
     eff_cfg = 1.0 if has_causvid else 6.0
     w = max(256, min(width - (width % 16), 1280))
     h = max(256, min(height - (height % 16), 1280))
@@ -1226,7 +1230,7 @@ def _run_video_generation(
                     "save_output": True,
                 },
             }
-            result_msg = _submit_comfyui_workflow(wf, out, timeout_s=900.0, expect_video=True)
+            result_msg = _submit_comfyui_workflow(wf, out, timeout_s=1500.0, expect_video=True)
     finally:
         _stop_comfyui()
         has_err = result_msg.startswith("Error")
@@ -1435,11 +1439,11 @@ def get_schemas() -> list[dict[str, Any]]:
                         "prompt": {"type": "string", "description": "Detailed motion/scene prompt."},
                         "output_path": {"type": "string", "description": "Output MP4 path inside workspace (e.g. 'assets/clip.mp4')."},
                         "input_image": {"type": "string", "description": "Optional source image path for Image-to-Video."},
-                        "width": {"type": "integer", "description": "Video width (default 832, or 480 for portrait)."},
-                        "height": {"type": "integer", "description": "Video height (default 480, or 832 for portrait)."},
-                        "frames": {"type": "integer", "description": "Frame count (default 161 = ~10s at 16fps, max 321)."},
-                        "fps": {"type": "integer", "description": "Frame rate (default 16)."},
-                        "steps": {"type": "integer", "description": "Inference steps (default 8 with CausVid LoRA, 20 otherwise)."},
+                        "width": {"type": "integer", "description": "Video width (default 640, or 368 for portrait; optimized for RTX 4060 8GB)."},
+                        "height": {"type": "integer", "description": "Video height (default 368, or 640 for portrait)."},
+                        "frames": {"type": "integer", "description": "Frame count (default 121 = ~10s at 12fps, max 321)."},
+                        "fps": {"type": "integer", "description": "Frame rate (default 12)."},
+                        "steps": {"type": "integer", "description": "Inference steps (default 4 with CausVid LoRA, max 6; 16 otherwise)."},
                         "seed": {"type": "integer", "description": "Random seed (default 42)."},
                     },
                     "required": ["prompt", "output_path"],
