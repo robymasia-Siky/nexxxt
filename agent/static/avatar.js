@@ -8,18 +8,11 @@
       this.analyser = null;
       this.timeData = null;
 
-      this.img = new Image();
-      this.imgReady = false;
-      this.mouthPatch = null; // { w, h, srcData, dstImg, offCanvas, offCtx }
-      this.img.onload = () => {
-        this.imgReady = true;
-        this._prepareMouthPatch();
+      this.frames = {
+        closed: this._loadImg(opts.imageUrl || '/static/sara_avatar.jpg'),
+        mid: this._loadImg('/static/sara_mid.jpg'),
+        open: this._loadImg('/static/sara_open.jpg'),
       };
-      this.img.src = opts.imageUrl || '/static/sara_avatar.jpg';
-      if (this.img.complete && this.img.naturalWidth > 0) {
-        this.imgReady = true;
-        this._prepareMouthPatch();
-      }
 
       this.blinkTimer = 0;
       this.nextBlink = 2.6 + Math.random() * 2.5;
@@ -32,28 +25,13 @@
       this.rafId = null;
     }
 
-    _prepareMouthPatch() {
-      if (!this.imgReady || !this.img.naturalWidth) return;
-      const pw = 140;
-      const ph = 120;
-      const off = document.createElement('canvas');
-      off.width = pw;
-      off.height = ph;
-      const octx = off.getContext('2d');
-      const iw = this.img.naturalWidth;
-      const ih = this.img.naturalHeight;
-      // Patch covers u: 0.36..0.64 (w=0.28), v: 0.45..0.64 (h=0.19)
-      octx.drawImage(this.img, iw * 0.36, ih * 0.45, iw * 0.28, ih * 0.19, 0, 0, pw, ph);
-      const srcImg = octx.getImageData(0, 0, pw, ph);
-      const dstImg = octx.createImageData(pw, ph);
-      this.mouthPatch = {
-        w: pw,
-        h: ph,
-        src: new Uint8ClampedArray(srcImg.data),
-        dstImg,
-        offCanvas: off,
-        offCtx: octx,
-      };
+    _loadImg(src) {
+      const img = new Image();
+      const holder = { img, ready: false };
+      img.onload = () => { holder.ready = true; };
+      img.src = src;
+      if (img.complete && img.naturalWidth > 0) holder.ready = true;
+      return holder;
     }
 
     setState(state) {
@@ -125,118 +103,21 @@
             sumSq += s * s;
           }
           const rms = Math.sqrt(sumSq / this.timeData.length);
-          targetEnergy = Math.min(1, rms * 5.5);
-          targetOpen = rms > 0.008 ? Math.min(1.0, Math.pow(rms * 5.4, 0.82)) : 0.0;
+          targetEnergy = Math.min(1, rms * 5.2);
+          targetOpen = rms > 0.008 ? Math.min(1.0, Math.pow(rms * 5.5, 0.80)) : 0.0;
         } else {
-          targetOpen = 0.38 + Math.abs(Math.sin(t * 7.2)) * 0.42;
+          targetOpen = 0.35 + Math.abs(Math.sin(t * 7.2)) * 0.45;
           targetEnergy = targetOpen;
         }
       }
 
-      // Smooth spring for natural syllable-to-syllable co-articulation
-      const stiffness = 155;
-      const damping = 21;
+      const stiffness = 175;
+      const damping = 22;
       const acc = (targetOpen - this.mouthOpen) * stiffness - this.mouthVel * damping;
       this.mouthVel += acc * dt;
       this.mouthOpen = Math.max(0, Math.min(1.0, this.mouthOpen + this.mouthVel * dt));
       this.energySmooth += (targetEnergy - this.energySmooth) * Math.min(1, dt * 8);
       this.thinkingSmooth += ((this.state === 'thinking' ? 1 : 0) - this.thinkingSmooth) * Math.min(1, dt * 5);
-    }
-
-    _renderWarpedMouthPatch() {
-      const mp = this.mouthPatch;
-      if (!mp) return;
-      const { w, h, src, dstImg, offCtx } = mp;
-      const dst = dstImg.data;
-
-      // Mouth parting line inside patch: u=0.50, v=0.494 -> (0.494-0.45)/0.19 = 0.232
-      const my = 0.232 * h;
-      const mx = 0.50 * w;
-      const dropMax = this.mouthOpen * 19.5; // expressive 0..19.5px jaw drop in 120px patch
-      const liftMax = this.mouthOpen * 4.0;
-      const wideMax = this.mouthOpen * 3.2; // natural cheek/corner widening on open vowels
-      const halfMouthW = 0.168 * w;
-
-      for (let py = 0; py < h; py++) {
-        const ny = py / h;
-        const edgeY = Math.min(1, Math.min(py / 10, (h - 1 - py) / 12));
-
-        for (let px = 0; px < w; px++) {
-          const idx = (py * w + px) * 4;
-          const edgeX = Math.min(1, Math.min(px / 12, (w - 1 - px) / 12));
-          const alphaEdge = Math.min(edgeX, edgeY);
-
-          const dxNorm = (px - mx) / (0.26 * w);
-          const gx = Math.exp(-dxNorm * dxNorm);
-
-          // 2D horizontal corner widening + vertical lip/jaw displacement
-          const dyCorner = (ny - 0.232) / 0.16;
-          const gCorner = Math.exp(-dyCorner * dyCorner);
-          const sx = px - ((px - mx) / (0.25 * w)) * wideMax * gx * gCorner;
-
-          let sy = py;
-          if (py >= my) {
-            const dyNorm = (ny - 0.232) / 0.44;
-            const gy = Math.exp(-dyNorm * dyNorm);
-            sy = py - dropMax * gx * gy;
-          } else {
-            const dyNorm = (0.232 - ny) / 0.15;
-            const gy = Math.exp(-dyNorm * dyNorm);
-            sy = py + liftMax * gx * gy;
-          }
-
-          // Bilinear sample from source skin/lips (both X and Y)
-          const sxClamped = Math.max(0, Math.min(w - 1.001, sx));
-          const syClamped = Math.max(0, Math.min(h - 1.001, sy));
-          const x0 = sxClamped | 0;
-          const y0 = syClamped | 0;
-          const fx = sxClamped - x0;
-          const fy = syClamped - y0;
-          const i00 = (y0 * w + x0) * 4;
-          const i10 = i00 + 4;
-          const i01 = ((y0 + 1) * w + x0) * 4;
-          const i11 = i01 + 4;
-
-          const w00 = (1 - fx) * (1 - fy);
-          const w10 = fx * (1 - fy);
-          const w01 = (1 - fx) * fy;
-          const w11 = fx * fy;
-
-          let r = src[i00] * w00 + src[i10] * w10 + src[i01] * w01 + src[i11] * w11;
-          let g = src[i00 + 1] * w00 + src[i10 + 1] * w10 + src[i01 + 1] * w01 + src[i11 + 1] * w11;
-          let b = src[i00 + 2] * w00 + src[i10 + 2] * w10 + src[i01 + 2] * w01 + src[i11 + 2] * w11;
-
-          // Smooth anti-aliased mouth cavity tapering cleanly inside real lip corners
-          const xFrac = (px - mx) / halfMouthW;
-          const lipCurve = xFrac * xFrac < 1 ? Math.pow(1 - xFrac * xFrac, 1.5) : 0;
-          const topY = my - liftMax * 0.55 * lipCurve;
-          const botY = my + dropMax * 0.80 * lipCurve;
-          const gapH = botY - topY;
-          if (gapH > 0.6 && py >= topY - 1.5 && py <= botY + 1.5 && lipCurve > 0.02) {
-            const mid = 0.5 * (topY + botY);
-            const halfG = Math.max(0.4, 0.5 * gapH);
-            const dist = Math.abs(py - mid) / halfG;
-            const cavMix = Math.max(0, Math.min(1, (1.15 - dist) / 0.50)) * Math.min(1, (gapH - 0.5) / 2.0);
-            let cr = 38, cg = 12, cb = 18;
-            if (gapH > 2.8 && py < mid + halfG * 0.25) {
-              const tBand = Math.max(0, 1 - Math.abs(py - (topY + halfG * 0.44)) / (halfG * 0.46));
-              const tMix = tBand * 0.62 * Math.min(1, (gapH - 2.8) / 3.5);
-              cr = cr * (1 - tMix) + 230 * tMix;
-              cg = cg * (1 - tMix) + 220 * tMix;
-              cb = cb * (1 - tMix) + 212 * tMix;
-            }
-            r = r * (1 - cavMix * 0.92) + cr * (cavMix * 0.92);
-            g = g * (1 - cavMix * 0.92) + cg * (cavMix * 0.92);
-            b = b * (1 - cavMix * 0.92) + cb * (cavMix * 0.92);
-          }
-
-          dst[idx] = r;
-          dst[idx + 1] = g;
-          dst[idx + 2] = b;
-          dst[idx + 3] = Math.round(255 * alphaEdge);
-        }
-      }
-      offCtx.putImageData(dstImg, 0, 0);
     }
 
     draw(t) {
@@ -259,7 +140,8 @@
         ctx.fillRect(0, 0, w, h);
       }
 
-      if (!this.imgReady || !this.img.naturalWidth) {
+      const closed = this.frames.closed;
+      if (!closed.ready || !closed.img.naturalWidth) {
         ctx.fillStyle = '#8b949e';
         ctx.font = `${Math.round(w * 0.04)}px sans-serif`;
         ctx.textAlign = 'center';
@@ -286,13 +168,33 @@
       ctx.rotate(tilt);
       ctx.translate(-w * 0.5, -h * 0.5);
 
-      // 1. Base photorealistic portrait (clean, zero artificial mouth-slit distortion)
-      ctx.drawImage(this.img, drawX, drawY, side, side);
+      // Smooth 3-frame real-photo cross-fade (closed -> mid -> open), 0% synthetic artifacts!
+      const m = this.mouthOpen;
+      const midReady = this.frames.mid.ready;
+      const openReady = this.frames.open.ready;
 
-      // 3. Natural blinking using real upper-eyelid skin texture
+      if (m <= 0.02 || !midReady) {
+        ctx.drawImage(closed.img, drawX, drawY, side, side);
+      } else if (m < 0.45 || !openReady) {
+        const blend = Math.min(1, m / 0.45);
+        ctx.drawImage(closed.img, drawX, drawY, side, side);
+        ctx.save();
+        ctx.globalAlpha = blend;
+        ctx.drawImage(this.frames.mid.img, drawX, drawY, side, side);
+        ctx.restore();
+      } else {
+        const blend = Math.min(1, (m - 0.45) / 0.55);
+        ctx.drawImage(this.frames.mid.img, drawX, drawY, side, side);
+        ctx.save();
+        ctx.globalAlpha = blend;
+        ctx.drawImage(this.frames.open.img, drawX, drawY, side, side);
+        ctx.restore();
+      }
+
+      // Natural blinking using real upper-eyelid skin texture
       if (this.blinkAmount > 0.03) {
-        const iw = this.img.naturalWidth;
-        const ih = this.img.naturalHeight;
+        const iw = closed.img.naturalWidth;
+        const ih = closed.img.naturalHeight;
         const eyes = [
           { u: 0.425, v: 0.342 },
           { u: 0.573, v: 0.342 },
@@ -308,7 +210,7 @@
           ctx.ellipse(ex, ey, ew, eh, 0, 0, Math.PI * 2);
           ctx.clip();
           ctx.drawImage(
-            this.img,
+            closed.img,
             iw * (eye.u - 0.035),
             ih * (eye.v - 0.025),
             iw * 0.070,
@@ -322,7 +224,6 @@
         }
       }
 
-      // Subtle speaking/thinking rim glow
       if (this.state !== 'idle') {
         ctx.strokeStyle = accent;
         ctx.lineWidth = Math.max(2, w * 0.012);
