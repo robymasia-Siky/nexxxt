@@ -125,20 +125,20 @@
             sumSq += s * s;
           }
           const rms = Math.sqrt(sumSq / this.timeData.length);
-          targetEnergy = Math.min(1, rms * 4.0);
-          targetOpen = rms > 0.014 ? Math.min(0.65, rms * 3.2) : 0.0;
+          targetEnergy = Math.min(1, rms * 5.5);
+          targetOpen = rms > 0.008 ? Math.min(1.0, Math.pow(rms * 5.4, 0.82)) : 0.0;
         } else {
-          targetOpen = 0.22 + Math.abs(Math.sin(t * 7.2)) * 0.25;
+          targetOpen = 0.38 + Math.abs(Math.sin(t * 7.2)) * 0.42;
           targetEnergy = targetOpen;
         }
       }
 
       // Smooth spring for natural syllable-to-syllable co-articulation
-      const stiffness = 135;
-      const damping = 22;
+      const stiffness = 155;
+      const damping = 21;
       const acc = (targetOpen - this.mouthOpen) * stiffness - this.mouthVel * damping;
       this.mouthVel += acc * dt;
-      this.mouthOpen = Math.max(0, Math.min(0.72, this.mouthOpen + this.mouthVel * dt));
+      this.mouthOpen = Math.max(0, Math.min(1.0, this.mouthOpen + this.mouthVel * dt));
       this.energySmooth += (targetEnergy - this.energySmooth) * Math.min(1, dt * 8);
       this.thinkingSmooth += ((this.state === 'thinking' ? 1 : 0) - this.thinkingSmooth) * Math.min(1, dt * 5);
     }
@@ -152,70 +152,82 @@
       // Mouth parting line inside patch: u=0.50, v=0.494 -> (0.494-0.45)/0.19 = 0.232
       const my = 0.232 * h;
       const mx = 0.50 * w;
-      const dropMax = this.mouthOpen * 12.0; // smooth 0..8.6px jaw drop in 120px patch
-      const liftMax = this.mouthOpen * 2.2;
-      const halfMouthW = 0.205 * w; // matches real lip corners inside 0.28u patch
+      const dropMax = this.mouthOpen * 19.5; // expressive 0..19.5px jaw drop in 120px patch
+      const liftMax = this.mouthOpen * 4.0;
+      const wideMax = this.mouthOpen * 3.2; // natural cheek/corner widening on open vowels
+      const halfMouthW = 0.168 * w;
 
       for (let py = 0; py < h; py++) {
         const ny = py / h;
-        // Edge feather vertically so patch blends invisibly into main portrait
         const edgeY = Math.min(1, Math.min(py / 10, (h - 1 - py) / 12));
 
         for (let px = 0; px < w; px++) {
-          const nx = px / w;
           const idx = (py * w + px) * 4;
           const edgeX = Math.min(1, Math.min(px / 12, (w - 1 - px) / 12));
           const alphaEdge = Math.min(edgeX, edgeY);
 
-          const dxNorm = (px - mx) / (0.25 * w);
+          const dxNorm = (px - mx) / (0.26 * w);
           const gx = Math.exp(-dxNorm * dxNorm);
 
-          // Smooth 2D lip & jaw displacement
+          // 2D horizontal corner widening + vertical lip/jaw displacement
+          const dyCorner = (ny - 0.232) / 0.16;
+          const gCorner = Math.exp(-dyCorner * dyCorner);
+          const sx = px - ((px - mx) / (0.25 * w)) * wideMax * gx * gCorner;
+
           let sy = py;
           if (py >= my) {
-            const dyNorm = (ny - 0.232) / 0.42;
+            const dyNorm = (ny - 0.232) / 0.44;
             const gy = Math.exp(-dyNorm * dyNorm);
             sy = py - dropMax * gx * gy;
           } else {
-            const dyNorm = (0.232 - ny) / 0.14;
+            const dyNorm = (0.232 - ny) / 0.15;
             const gy = Math.exp(-dyNorm * dyNorm);
             sy = py + liftMax * gx * gy;
           }
 
-          // Bilinear sample from source skin/lips
+          // Bilinear sample from source skin/lips (both X and Y)
+          const sxClamped = Math.max(0, Math.min(w - 1.001, sx));
           const syClamped = Math.max(0, Math.min(h - 1.001, sy));
+          const x0 = sxClamped | 0;
           const y0 = syClamped | 0;
-          const y1 = y0 + 1;
+          const fx = sxClamped - x0;
           const fy = syClamped - y0;
-          const i0 = (y0 * w + px) * 4;
-          const i1 = (y1 * w + px) * 4;
+          const i00 = (y0 * w + x0) * 4;
+          const i10 = i00 + 4;
+          const i01 = ((y0 + 1) * w + x0) * 4;
+          const i11 = i01 + 4;
 
-          let r = src[i0] * (1 - fy) + src[i1] * fy;
-          let g = src[i0 + 1] * (1 - fy) + src[i1 + 1] * fy;
-          let b = src[i0 + 2] * (1 - fy) + src[i1 + 2] * fy;
+          const w00 = (1 - fx) * (1 - fy);
+          const w10 = fx * (1 - fy);
+          const w01 = (1 - fx) * fy;
+          const w11 = fx * fy;
 
-          // Smooth anti-aliased mouth cavity between upper & lower parted lips
-          const lipCurve = Math.max(0, 1 - Math.pow((px - mx) / halfMouthW, 2));
+          let r = src[i00] * w00 + src[i10] * w10 + src[i01] * w01 + src[i11] * w11;
+          let g = src[i00 + 1] * w00 + src[i10 + 1] * w10 + src[i01 + 1] * w01 + src[i11 + 1] * w11;
+          let b = src[i00 + 2] * w00 + src[i10 + 2] * w10 + src[i01 + 2] * w01 + src[i11 + 2] * w11;
+
+          // Smooth anti-aliased mouth cavity tapering cleanly inside real lip corners
+          const xFrac = (px - mx) / halfMouthW;
+          const lipCurve = xFrac * xFrac < 1 ? Math.pow(1 - xFrac * xFrac, 1.5) : 0;
           const topY = my - liftMax * 0.55 * lipCurve;
-          const botY = my + dropMax * 0.78 * lipCurve;
+          const botY = my + dropMax * 0.80 * lipCurve;
           const gapH = botY - topY;
           if (gapH > 0.6 && py >= topY - 1.5 && py <= botY + 1.5 && lipCurve > 0.02) {
             const mid = 0.5 * (topY + botY);
             const halfG = Math.max(0.4, 0.5 * gapH);
             const dist = Math.abs(py - mid) / halfG;
-            const cavMix = Math.max(0, Math.min(1, (1.15 - dist) / 0.55)) * Math.min(1, (gapH - 0.5) / 2.2);
-            // Dark warm mouth interior with subtle soft upper-teeth luminance
-            let cr = 42, cg = 14, cb = 20;
-            if (gapH > 2.6 && py < mid + halfG * 0.15) {
-              const tBand = Math.max(0, 1 - Math.abs(py - (topY + halfG * 0.42)) / (halfG * 0.48));
-              const tMix = tBand * 0.45 * Math.min(1, (gapH - 2.6) / 3.5);
-              cr = cr * (1 - tMix) + 216 * tMix;
-              cg = cg * (1 - tMix) + 204 * tMix;
-              cb = cb * (1 - tMix) + 196 * tMix;
+            const cavMix = Math.max(0, Math.min(1, (1.15 - dist) / 0.50)) * Math.min(1, (gapH - 0.5) / 2.0);
+            let cr = 38, cg = 12, cb = 18;
+            if (gapH > 2.8 && py < mid + halfG * 0.25) {
+              const tBand = Math.max(0, 1 - Math.abs(py - (topY + halfG * 0.44)) / (halfG * 0.46));
+              const tMix = tBand * 0.62 * Math.min(1, (gapH - 2.8) / 3.5);
+              cr = cr * (1 - tMix) + 230 * tMix;
+              cg = cg * (1 - tMix) + 220 * tMix;
+              cb = cb * (1 - tMix) + 212 * tMix;
             }
-            r = r * (1 - cavMix * 0.90) + cr * (cavMix * 0.90);
-            g = g * (1 - cavMix * 0.90) + cg * (cavMix * 0.90);
-            b = b * (1 - cavMix * 0.90) + cb * (cavMix * 0.90);
+            r = r * (1 - cavMix * 0.92) + cr * (cavMix * 0.92);
+            g = g * (1 - cavMix * 0.92) + cg * (cavMix * 0.92);
+            b = b * (1 - cavMix * 0.92) + cb * (cavMix * 0.92);
           }
 
           dst[idx] = r;
