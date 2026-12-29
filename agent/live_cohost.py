@@ -287,7 +287,7 @@ class LiveCoHostManager:
                 now = time.monotonic()
                 if uname != "Ospite" and now - greeted_users.get(uname, 0.0) < 300.0:
                     return
-                if now - last_join_ts >= 3.0 and self._queue.qsize() < 6:
+                if now - last_join_ts >= 6.0 and self._queue.qsize() < 4:
                     last_join_ts = now
                     if uname != "Ospite":
                         greeted_users[uname] = now

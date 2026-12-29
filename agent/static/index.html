@@ -3003,6 +3003,24 @@
   <script>
     let liveWs = null;
     let liveIsRunning = false;
+    const liveSpeechQueue = [];
+    let liveSpeechBusy = false;
+
+    async function enqueueLiveSpeech(text) {
+      if (!text || liveSpeechQueue.length >= 8) return;
+      liveSpeechQueue.push(text);
+      if (liveSpeechBusy) return;
+      liveSpeechBusy = true;
+      try {
+        while (liveSpeechQueue.length > 0) {
+          const next = liveSpeechQueue.shift();
+          unlockAudio();
+          await speakText(next);
+        }
+      } finally {
+        liveSpeechBusy = false;
+      }
+    }
     function renderLiveStatus(st) {
       const badge = document.getElementById('live-status-badge');
       if (!badge || !st) return;
@@ -3102,8 +3120,7 @@
               appendMessage('assistant', `**[Sara in Diretta]:** ${msg.data.reply}`);
             }
             if (document.getElementById('live-autospeak')?.checked) {
-              unlockAudio();
-              speakText(msg.data.reply);
+              enqueueLiveSpeech(msg.data.reply);
             }
           }
         } catch (_) {}
