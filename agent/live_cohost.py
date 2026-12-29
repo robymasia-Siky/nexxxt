@@ -202,57 +202,69 @@ class LiveCoHostManager:
             return
 
         clean_user = username.strip().lstrip("@")
-        client = TikTokLiveClient(unique_id=clean_user)
-        self._tt_client = client
-
-        @client.on(ConnectEvent)
-        async def on_connect(_event: ConnectEvent) -> None:
-            self.tiktok_connected = True
-            self.last_error = ""
-            self._emit({"type": "live_status", "data": self.status()})
-
-        @client.on(CommentEvent)
-        async def on_comment(event: CommentEvent) -> None:
-            uname = getattr(getattr(event, "user", None), "nickname", "") or getattr(getattr(event, "user", None), "unique_id", "") or "Spettatore"
-            self.enqueue_message("tiktok", str(uname), str(getattr(event, "comment", "")), event_type="chat")
-
-        @client.on(GiftEvent)
-        async def on_gift(event: GiftEvent) -> None:
-            uname = getattr(getattr(event, "user", None), "nickname", "") or "Fan"
-            gname = getattr(getattr(event, "gift", None), "name", "") or "regalo"
-            self.enqueue_message("tiktok", str(uname), str(gname), event_type="gift")
-
-        @client.on(FollowEvent)
-        async def on_follow(event: FollowEvent) -> None:
-            uname = getattr(getattr(event, "user", None), "nickname", "") or "Nuovo follower"
-            self.enqueue_message("tiktok", str(uname), "ti segue ora!", event_type="follow")
-
         last_join_ts = 0.0
-        greeted_users: set[str] = set()
+        greeted_users: dict[str, float] = {}
 
-        @client.on(JoinEvent)
-        async def on_join(event: JoinEvent) -> None:
-            nonlocal last_join_ts
-            uname = str(getattr(getattr(event, "user", None), "nickname", "") or getattr(getattr(event, "user", None), "unique_id", "") or "Ospite").strip()
-            now = time.monotonic()
-            if uname in greeted_users:
+        while self.running:
+            client = TikTokLiveClient(unique_id=clean_user)
+            self._tt_client = client
+
+            @client.on(ConnectEvent)
+            async def on_connect(_event: ConnectEvent) -> None:
+                self.tiktok_connected = True
+                self.last_error = ""
+                self._emit({"type": "live_status", "data": self.status()})
+
+            @client.on(CommentEvent)
+            async def on_comment(event: CommentEvent) -> None:
+                uname = getattr(getattr(event, "user", None), "nickname", "") or getattr(getattr(event, "user", None), "unique_id", "") or "Spettatore"
+                self.enqueue_message("tiktok", str(uname), str(getattr(event, "comment", "")), event_type="chat")
+
+            @client.on(GiftEvent)
+            async def on_gift(event: GiftEvent) -> None:
+                uname = getattr(getattr(event, "user", None), "nickname", "") or "Fan"
+                gname = getattr(getattr(event, "gift", None), "name", "") or "regalo"
+                self.enqueue_message("tiktok", str(uname), str(gname), event_type="gift")
+
+            @client.on(FollowEvent)
+            async def on_follow(event: FollowEvent) -> None:
+                uname = getattr(getattr(event, "user", None), "nickname", "") or "Nuovo follower"
+                self.enqueue_message("tiktok", str(uname), "ti segue ora!", event_type="follow")
+
+            @client.on(JoinEvent)
+            async def on_join(event: JoinEvent) -> None:
+                nonlocal last_join_ts
+                uname = str(
+                    getattr(getattr(event, "user", None), "nickname", "")
+                    or getattr(getattr(event, "user", None), "unique_id", "")
+                    or "Ospite"
+                ).strip()
+                now = time.monotonic()
+                if uname != "Ospite" and now - greeted_users.get(uname, 0.0) < 300.0:
+                    return
+                if now - last_join_ts >= 4.0 and self._queue.qsize() < 8:
+                    last_join_ts = now
+                    if uname != "Ospite":
+                        greeted_users[uname] = now
+                    if len(greeted_users) > 300:
+                        greeted_users.clear()
+                    self.enqueue_message("tiktok", uname, "è entrato in live", event_type="join")
+
+            try:
+                await client.start()
+            except asyncio.CancelledError:
+                self.tiktok_connected = False
+                self._emit({"type": "live_status", "data": self.status()})
                 return
-            if now - last_join_ts >= 4.0 and self._queue.qsize() < 8:
-                last_join_ts = now
-                greeted_users.add(uname)
-                if len(greeted_users) > 300:
-                    greeted_users.clear()
-                self.enqueue_message("tiktok", uname, "è entrato in live", event_type="join")
+            except Exception as exc:
+                self.last_error = f"TikTok Live (@{clean_user}): {exc}"
+            finally:
+                self.tiktok_connected = False
+                self._emit({"type": "live_status", "data": self.status()})
 
-        try:
-            await client.start()
-        except asyncio.CancelledError:
-            pass
-        except Exception as exc:
-            self.last_error = f"TikTok Live (@{clean_user}): {exc}"
-        finally:
-            self.tiktok_connected = False
-            self._emit({"type": "live_status", "data": self.status()})
+            if not self.running:
+                break
+            await asyncio.sleep(5.0)
 
     async def _telegram_loop(self, token: str) -> None:
         offset = 0
