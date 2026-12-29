@@ -29,6 +29,7 @@ memory/
 !docs/assets/
 !docs/assets/*.png
 !docs/assets/*.jpg
+!agent/static/*.jpg
 !docs/assets/*.gif
 !docs/assets/*.mp4
 

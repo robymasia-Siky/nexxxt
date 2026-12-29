@@ -8,17 +8,17 @@
       this.analyser = null;
       this.freqData = null;
 
+      this.img = new Image();
+      this.imgReady = false;
+      this.img.onload = () => { this.imgReady = true; };
+      this.img.src = opts.imageUrl || '/static/sara_avatar.jpg';
+
       this.blinkTimer = 0;
       this.nextBlink = 2.6 + Math.random() * 2.5;
       this.blinkAmount = 0;
       this.mouthOpen = 0;
       this.mouthRound = 0;
       this.energySmooth = 0;
-      this.gazeX = 0;
-      this.gazeY = 0;
-      this.targetGazeX = 0;
-      this.targetGazeY = 0;
-      this.gazeTimer = 0;
       this.lastTs = performance.now();
       this.rafId = null;
     }
@@ -37,6 +37,7 @@
       const tick = (now) => {
         const dt = Math.min(0.05, (now - this.lastTs) / 1000);
         this.lastTs = now;
+        this._syncCanvasSize();
         this.update(dt, now / 1000);
         this.draw(now / 1000);
         this.rafId = requestAnimationFrame(tick);
@@ -51,8 +52,21 @@
       }
     }
 
+    _syncCanvasSize() {
+      const cw = this.canvas.clientWidth;
+      const ch = this.canvas.clientHeight;
+      if (cw > 20 && ch > 20) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const tw = Math.round(cw * dpr);
+        const th = Math.round(ch * dpr);
+        if (this.canvas.width !== tw || this.canvas.height !== th) {
+          this.canvas.width = tw;
+          this.canvas.height = th;
+        }
+      }
+    }
+
     update(dt, t) {
-      // Natural blinking
       this.blinkTimer += dt;
       if (this.blinkTimer >= this.nextBlink) {
         const phase = (this.blinkTimer - this.nextBlink) / 0.16;
@@ -67,20 +81,6 @@
         this.blinkAmount = 0;
       }
 
-      // Subtle gaze drift
-      this.gazeTimer += dt;
-      if (this.state === 'thinking') {
-        this.targetGazeX = 0.35;
-        this.targetGazeY = -0.28;
-      } else if (this.gazeTimer > 2.2) {
-        this.gazeTimer = 0;
-        this.targetGazeX = (Math.random() - 0.5) * 0.22;
-        this.targetGazeY = (Math.random() - 0.5) * 0.14;
-      }
-      this.gazeX += (this.targetGazeX - this.gazeX) * Math.min(1, dt * 4);
-      this.gazeY += (this.targetGazeY - this.gazeY) * Math.min(1, dt * 4);
-
-      // Audio-driven lip-sync
       let targetOpen = 0;
       let targetRound = 0;
       let targetEnergy = 0;
@@ -99,14 +99,14 @@
           high /= Math.max(1, n - b2) * 255;
           targetEnergy = Math.min(1, low * 0.9 + mid * 1.1);
           targetOpen = Math.min(1, (low * 0.55 + mid * 0.95) * 1.35);
-          targetRound = Math.min(1, (low * 0.8 - high * 0.4 + 0.25));
+          targetRound = Math.min(1, low * 0.8 - high * 0.35 + 0.2);
         } else {
           targetOpen = 0.25 + Math.abs(Math.sin(t * 11)) * 0.45;
           targetRound = 0.3 + Math.abs(Math.cos(t * 7)) * 0.3;
           targetEnergy = targetOpen;
         }
       }
-      const lerpSpeed = targetOpen > this.mouthOpen ? 18 : 12;
+      const lerpSpeed = targetOpen > this.mouthOpen ? 19 : 13;
       this.mouthOpen += (targetOpen - this.mouthOpen) * Math.min(1, dt * lerpSpeed);
       this.mouthRound += (targetRound - this.mouthRound) * Math.min(1, dt * 10);
       this.energySmooth += (targetEnergy - this.energySmooth) * Math.min(1, dt * 10);
@@ -127,249 +127,130 @@
       const accent = accentMap[this.state] || '#58a6ff';
 
       if (!this.transparent) {
-        const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.42, w * 0.08, w * 0.5, h * 0.5, w * 0.72);
-        bgGrad.addColorStop(0, '#161f33');
-        bgGrad.addColorStop(1, '#090d16');
-        ctx.fillStyle = bgGrad;
+        ctx.fillStyle = '#0b0f18';
         ctx.fillRect(0, 0, w, h);
       }
 
-      const cx = w * 0.5;
-      const cy = h * 0.47;
-      const scale = Math.min(w, h) / 320;
-      const breath = Math.sin(t * 2.1) * 2.2 * scale;
-      const headBobY = Math.sin(t * 2.1 - 0.5) * 2.0 * scale - this.energySmooth * 3.5 * scale;
-      const headTilt = Math.sin(t * 0.9) * 0.025 + (this.state === 'thinking' ? 0.06 : 0) + this.energySmooth * Math.sin(t * 5.2) * 0.02;
-
-      // Ambient studio rim aura
-      ctx.save();
-      const aura = ctx.createRadialGradient(cx, cy, 20 * scale, cx, cy, 145 * scale);
-      aura.addColorStop(0, accent + '38');
-      aura.addColorStop(0.6, accent + '12');
-      aura.addColorStop(1, 'transparent');
-      ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 145 * scale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.scale(scale, scale);
-
-      // Shoulders / Bust
-      ctx.save();
-      ctx.translate(0, breath);
-      const jacketGrad = ctx.createLinearGradient(-95, 70, 95, 175);
-      jacketGrad.addColorStop(0, '#1f293d');
-      jacketGrad.addColorStop(0.5, '#121826');
-      jacketGrad.addColorStop(1, '#0b0f18');
-      ctx.fillStyle = jacketGrad;
-      ctx.beginPath();
-      ctx.moveTo(-105, 170);
-      ctx.quadraticCurveTo(-92, 92, -34, 80);
-      ctx.lineTo(34, 80);
-      ctx.quadraticCurveTo(92, 92, 105, 170);
-      ctx.closePath();
-      ctx.fill();
-
-      // Collar glowing trim
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 2;
-      ctx.globalAlpha = 0.7;
-      ctx.beginPath();
-      ctx.moveTo(-34, 82);
-      ctx.quadraticCurveTo(0, 118, 34, 82);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-
-      // Neck
-      const neckGrad = ctx.createLinearGradient(0, 42, 0, 98);
-      neckGrad.addColorStop(0, '#d9a48c');
-      neckGrad.addColorStop(1, '#f0c0a8');
-      ctx.fillStyle = neckGrad;
-      ctx.beginPath();
-      ctx.moveTo(-20, 45);
-      ctx.lineTo(20, 45);
-      ctx.lineTo(24, 92);
-      ctx.quadraticCurveTo(0, 104, -24, 92);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-
-      // Head group
-      ctx.save();
-      ctx.translate(0, headBobY);
-      ctx.rotate(headTilt);
-
-      // Back Hair
-      const hairBack = ctx.createLinearGradient(-75, -105, 75, 110);
-      hairBack.addColorStop(0, '#1b1426');
-      hairBack.addColorStop(0.5, '#2b1b3d');
-      hairBack.addColorStop(1, '#120d1b');
-      ctx.fillStyle = hairBack;
-      ctx.beginPath();
-      ctx.moveTo(-66, -15);
-      ctx.quadraticCurveTo(-82, 55, -62, 118);
-      ctx.quadraticCurveTo(-30, 125, -24, 92);
-      ctx.lineTo(24, 92);
-      ctx.quadraticCurveTo(30, 125, 62, 118);
-      ctx.quadraticCurveTo(82, 55, 66, -15);
-      ctx.quadraticCurveTo(66, -98, 0, -102);
-      ctx.quadraticCurveTo(-66, -98, -66, -15);
-      ctx.fill();
-
-      // Face contour
-      const skinGrad = ctx.createRadialGradient(-10, -18, 12, 0, 0, 82);
-      skinGrad.addColorStop(0, '#fbe0d2');
-      skinGrad.addColorStop(0.65, '#efc1ab');
-      skinGrad.addColorStop(1, '#d69c84');
-      ctx.fillStyle = skinGrad;
-      ctx.beginPath();
-      ctx.moveTo(-52, -22);
-      ctx.bezierCurveTo(-54, 28, -32, 66, 0, 72);
-      ctx.bezierCurveTo(32, 66, 54, 28, 52, -22);
-      ctx.bezierCurveTo(50, -68, 28, -84, 0, -84);
-      ctx.bezierCurveTo(-28, -84, -50, -68, -52, -22);
-      ctx.fill();
-
-      // Soft cheek blush
-      ctx.fillStyle = 'rgba(236, 110, 130, 0.18)';
-      ctx.beginPath();
-      ctx.ellipse(-28, 16, 13, 7, 0, 0, Math.PI * 2);
-      ctx.ellipse(28, 16, 13, 7, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Eyes
-      const eyeOpen = Math.max(0.06, 1 - this.blinkAmount);
-      for (const side of [-1, 1]) {
-        const ex = side * 22;
-        const ey = -8;
-        ctx.save();
-        ctx.translate(ex, ey);
-        ctx.scale(1, eyeOpen);
-
-        // Sclera
-        ctx.fillStyle = '#fcfcff';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 12.5, 7.8, side * -0.06, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Iris
-        const gx = this.gazeX * 4;
-        const gy = this.gazeY * 2.5;
-        const irisGrad = ctx.createRadialGradient(gx, gy - 1, 1, gx, gy, 6.2);
-        irisGrad.addColorStop(0, '#74d7ff');
-        irisGrad.addColorStop(0.55, '#2563eb');
-        irisGrad.addColorStop(1, '#10224a');
-        ctx.fillStyle = irisGrad;
-        ctx.beginPath();
-        ctx.arc(gx, gy, 6.0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Pupil + specular highlight
-        ctx.fillStyle = '#090b12';
-        ctx.beginPath();
-        ctx.arc(gx, gy, 2.7, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(gx - 2.1, gy - 2.1, 1.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        // Upper eyelashes
-        ctx.strokeStyle = '#1b1124';
-        ctx.lineWidth = 2.4;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        const lidY = ey - 6.5 * eyeOpen + (1 - eyeOpen) * 4;
-        ctx.moveTo(ex - 13, ey + 1);
-        ctx.quadraticCurveTo(ex, lidY - 2, ex + 13, ey + 0.5);
-        ctx.stroke();
-
-        // Eyebrows (expressive!)
-        const browRaise = (this.state === 'listening' ? -3 : 0) + (this.state === 'speaking' ? -this.energySmooth * 3.5 : 0);
-        ctx.strokeStyle = '#241732';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(ex - 12, ey - 16 + browRaise);
-        ctx.quadraticCurveTo(ex, ey - 20 + browRaise, ex + 12, ey - 15 + browRaise);
-        ctx.stroke();
+      if (!this.imgReady) {
+        ctx.fillStyle = '#8b949e';
+        ctx.font = `${Math.round(w * 0.04)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText('Caricamento avatar...', w * 0.5, h * 0.5);
+        return;
       }
 
-      // Nose (subtle shadow + highlight)
-      ctx.strokeStyle = 'rgba(175, 115, 95, 0.5)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(0, -4);
-      ctx.quadraticCurveTo(3, 14, 0, 18);
-      ctx.quadraticCurveTo(-3, 20, -5, 18);
-      ctx.stroke();
+      // Preserve 1:1 aspect ratio cleanly ("cover" crop centered on face) -> NEVER squished!
+      const side = Math.max(w, h) * 1.04;
+      const drawX = (w - side) * 0.5;
+      const drawY = (h - side) * 0.42;
 
-      // Mouth & Lip-sync
-      const mx = 0;
-      const my = 36;
-      const openPx = this.mouthOpen * 12.5;
-      const halfW = 13.5 - this.mouthRound * 3.5;
+      const breathY = Math.sin(t * 2.0) * (side * 0.004) - this.energySmooth * (side * 0.006);
+      const swayX = Math.sin(t * 0.85) * (side * 0.003);
+      const tilt = Math.sin(t * 0.75) * 0.012 + (this.state === 'thinking' ? 0.025 : 0) + this.energySmooth * Math.sin(t * 5.0) * 0.008;
 
-      if (openPx > 1.0) {
-        // Interior mouth cavity
-        ctx.fillStyle = '#47131e';
+      ctx.save();
+      if (this.transparent) {
+        // Rounded vignette mask for OBS transparent stage
         ctx.beginPath();
-        ctx.moveTo(mx - halfW, my);
-        ctx.quadraticCurveTo(mx, my - 2.5, mx + halfW, my);
-        ctx.quadraticCurveTo(mx, my + openPx * 1.45, mx - halfW, my);
-        ctx.fill();
+        ctx.ellipse(w * 0.5, h * 0.5, w * 0.46, h * 0.48, 0, 0, Math.PI * 2);
+        ctx.clip();
+      }
 
-        // Upper teeth hint
-        if (openPx > 2.5) {
-          ctx.fillStyle = '#f8f5f2';
+      ctx.translate(w * 0.5 + swayX, h * 0.5 + breathY);
+      ctx.rotate(tilt);
+      ctx.translate(-w * 0.5, -h * 0.5);
+
+      // Draw photorealistic portrait
+      ctx.drawImage(this.img, drawX, drawY, side, side);
+
+      // Subtle speaking / state studio rim glow
+      if (this.state !== 'idle') {
+        const glow = ctx.createRadialGradient(w * 0.5, h * 0.45, side * 0.22, w * 0.5, h * 0.48, side * 0.54);
+        glow.addColorStop(0, 'transparent');
+        glow.addColorStop(1, accent + (this.state === 'speaking' ? '44' : '28'));
+        ctx.fillStyle = glow;
+        ctx.fillRect(drawX, drawY, side, side);
+      }
+
+      // Natural blinking on calibrated eye coordinates
+      if (this.blinkAmount > 0.03) {
+        const eyes = [
+          { x: drawX + side * 0.425, y: drawY + side * 0.342 },
+          { x: drawX + side * 0.573, y: drawY + side * 0.342 },
+        ];
+        const ew = side * 0.034;
+        const eh = side * 0.015;
+        for (const eye of eyes) {
+          ctx.save();
           ctx.beginPath();
-          ctx.ellipse(mx, my + 2.2, halfW * 0.58, Math.min(2.6, openPx * 0.25), 0, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.ellipse(eye.x, eye.y, ew, eh, 0, 0, Math.PI * 2);
+          ctx.clip();
+          const lidH = eh * 2.1 * this.blinkAmount;
+          const lidGrad = ctx.createLinearGradient(0, eye.y - eh, 0, eye.y - eh + lidH);
+          lidGrad.addColorStop(0, '#c6937b');
+          lidGrad.addColorStop(1, '#a9745e');
+          ctx.fillStyle = lidGrad;
+          ctx.fillRect(eye.x - ew, eye.y - eh, ew * 2, lidH);
+          ctx.strokeStyle = '#241412';
+          ctx.lineWidth = Math.max(1.5, side * 0.004);
+          ctx.beginPath();
+          ctx.moveTo(eye.x - ew, eye.y - eh + lidH);
+          ctx.quadraticCurveTo(eye.x, eye.y - eh + lidH + eh * 0.2, eye.x + ew, eye.y - eh + lidH);
+          ctx.stroke();
+          ctx.restore();
         }
       }
 
-      // Upper & Lower Lips
-      ctx.fillStyle = '#c45168';
-      ctx.beginPath();
-      ctx.moveTo(mx - halfW - 1, my);
-      ctx.quadraticCurveTo(mx - 4, my - 4.2, mx, my - 2.6);
-      ctx.quadraticCurveTo(mx + 4, my - 4.2, mx + halfW + 1, my);
-      ctx.quadraticCurveTo(mx, my + 1.2, mx - halfW - 1, my);
-      ctx.fill();
+      // Photorealistic jaw-drop lip-sync on calibrated mouth coordinates (0.500, 0.495)
+      if (this.mouthOpen > 0.02) {
+        const mx = drawX + side * 0.500;
+        const my = drawY + side * 0.495;
+        const mw = side * (0.064 - this.mouthRound * 0.012);
+        const openPx = this.mouthOpen * side * 0.032;
 
-      ctx.fillStyle = '#d46078';
-      ctx.beginPath();
-      ctx.moveTo(mx - halfW, my + 0.4);
-      ctx.quadraticCurveTo(mx, my + 5.5 + openPx * 1.15, mx + halfW, my + 0.4);
-      ctx.quadraticCurveTo(mx, my + 2.8 + openPx * 0.7, mx - halfW, my + 0.4);
-      ctx.fill();
+        // 1. Shift her real lower lip & chin slice downward smoothly
+        const iw = this.img.naturalWidth;
+        const ih = this.img.naturalHeight;
+        const sx = iw * 0.415;
+        const sy = ih * 0.496;
+        const sw = iw * 0.170;
+        const sh = ih * 0.088;
+        const dx = drawX + side * 0.415;
+        const dy = drawY + side * 0.496 + openPx;
+        const dw = side * 0.170;
+        const dh = side * 0.088;
 
-      // Front Hair / Bangs
-      const hairFront = ctx.createLinearGradient(-55, -95, 55, -10);
-      hairFront.addColorStop(0, '#231733');
-      hairFront.addColorStop(0.5, '#3b2454');
-      hairFront.addColorStop(1, '#1c1228');
-      ctx.fillStyle = hairFront;
-      ctx.beginPath();
-      ctx.moveTo(-58, -18);
-      ctx.quadraticCurveTo(-56, -86, 0, -90);
-      ctx.quadraticCurveTo(56, -86, 58, -18);
-      ctx.quadraticCurveTo(38, -56, 12, -52);
-      ctx.quadraticCurveTo(0, -40, -14, -52);
-      ctx.quadraticCurveTo(-40, -56, -58, -18);
-      ctx.fill();
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(mx, my + side * 0.042 + openPx * 0.5, dw * 0.48, dh * 0.52, 0, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(this.img, sx, sy, sw, sh, dx, dy, dw, dh);
+        ctx.restore();
 
-      // Subtle glowing cyber hairclip / earpiece
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.arc(-50, 2, 3.2, 0, Math.PI * 2);
-      ctx.fill();
+        // 2. Mouth cavity + subtle upper teeth
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(mx - mw, my);
+        ctx.quadraticCurveTo(mx, my - openPx * 0.15, mx + mw, my);
+        ctx.quadraticCurveTo(mx, my + openPx * 1.45, mx - mw, my);
+        ctx.closePath();
+        const cavGrad = ctx.createLinearGradient(0, my, 0, my + openPx * 1.3);
+        cavGrad.addColorStop(0, '#2a0910');
+        cavGrad.addColorStop(1, '#4a1420');
+        ctx.fillStyle = cavGrad;
+        ctx.fill();
 
-      ctx.restore(); // end head
-      ctx.restore(); // end center/scale
+        if (openPx > side * 0.007) {
+          ctx.clip();
+          ctx.fillStyle = 'rgba(246, 240, 234, 0.92)';
+          ctx.beginPath();
+          ctx.ellipse(mx, my + openPx * 0.22, mw * 0.62, Math.min(openPx * 0.32, side * 0.008), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      ctx.restore();
     }
   }
 
