@@ -36,6 +36,36 @@ class LiveCoHostManager:
         self._tasks: list[asyncio.Task[Any]] = []
         self._tt_client: Any = None
         self._last_reply_ts = 0.0
+        self._recent_chat_msgs: dict[str, tuple[str, float]] = {}
+
+    @staticmethod
+    def is_spam(user: str, text: str) -> bool:
+        """Filter out empty/emoji-only, repeated, or promotional spam chat messages."""
+        clean = (text or "").strip()
+        if len(clean) < 2:
+            return True
+        if not any(ch.isalnum() for ch in clean):
+            return True
+        low = clean.lower()
+        spam_markers = (
+            "follow for follow",
+            "f4f",
+            "check my bio",
+            "guarda il mio profilo",
+            "free coins",
+            "monete gratis",
+            "http://",
+            "https://",
+            "www.",
+            "t.me/",
+            "whatsapp",
+            "crypto",
+            "forex",
+            "guadagna",
+        )
+        if any(m in low for m in spam_markers):
+            return True
+        return False
 
     def _emit(self, event: dict[str, Any]) -> None:
         if self.broadcast_fn is None:
@@ -72,6 +102,16 @@ class LiveCoHostManager:
     ) -> dict[str, Any] | None:
         clean_text = (text or "").strip()
         clean_user = (user or "Ospite").strip() or "Ospite"
+        if event_type == "chat":
+            if self.is_spam(clean_user, clean_text):
+                return None
+            prev = self._recent_chat_msgs.get(clean_user)
+            now_ts = time.monotonic()
+            if prev and prev[0] == clean_text.lower() and (now_ts - prev[1]) < 30.0:
+                return None
+            self._recent_chat_msgs[clean_user] = (clean_text.lower(), now_ts)
+            if len(self._recent_chat_msgs) > 200:
+                self._recent_chat_msgs.clear()
         if not clean_text and event_type == "chat":
             return None
         item = {
@@ -242,7 +282,7 @@ class LiveCoHostManager:
                 now = time.monotonic()
                 if uname != "Ospite" and now - greeted_users.get(uname, 0.0) < 300.0:
                     return
-                if now - last_join_ts >= 4.0 and self._queue.qsize() < 8:
+                if now - last_join_ts >= 3.0 and self._queue.qsize() < 6:
                     last_join_ts = now
                     if uname != "Ospite":
                         greeted_users[uname] = now

@@ -20,6 +20,11 @@ class TestLiveCoHost(unittest.TestCase):
         self.assertEqual(len(mgr.history), 1)
         self.assertEqual(events[0]["type"], "live_chat_message")
 
+        # Spam & duplicate filtering
+        self.assertIsNone(mgr.enqueue_message("tiktok", "Bot", "🔥🔥🔥"))
+        self.assertIsNone(mgr.enqueue_message("tiktok", "Spammer", "Check my bio for free coins!"))
+        self.assertIsNone(mgr.enqueue_message("tiktok", "Luca", "Ciao Sara, grande live!"))
+
         mock_client = MagicMock()
         mock_client.chat.completions.create.return_value = SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content="Ciao Luca! Grazie mille di essere qui in diretta!"))]

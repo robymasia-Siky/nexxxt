@@ -902,12 +902,12 @@
           <input type="checkbox" id="live-regia-toggle" checked />
         </label>
         <div class="row" style="margin-top:0;gap:6px;">
-          <button class="primary" onclick="startLiveCohost()" style="flex:1;font-size:11px;padding:5px;">Avvia Live</button>
-          <button onclick="stopLiveCohost()" style="flex:1;font-size:11px;padding:5px;">Ferma</button>
+          <button class="primary" onclick="autoConnectSaraLive()" style="flex:1;font-size:11px;padding:6px;font-weight:700;">Connetti Sara alla Live</button>
+          <button onclick="stopLiveCohost()" style="font-size:11px;padding:6px 10px;">Ferma</button>
         </div>
         <div class="row" style="margin-top:6px;gap:6px;">
           <button onclick="testLiveMessage()" style="flex:1;font-size:11px;padding:5px;">Simula Chat</button>
-          <button onclick="window.open('/obs-avatar', '_blank')" style="flex:1;font-size:11px;padding:5px;">Apri OBS</button>
+          <button onclick="window.open('/obs-avatar?bg=dark', '_blank')" style="flex:1;font-size:11px;padding:5px;">Apri Finestra Sara</button>
         </div>
         <div id="live-feed" style="margin-top:8px;max-height:110px;overflow-y:auto;font-size:11px;color:var(--muted);display:flex;flex-direction:column;gap:4px;"></div>
       </div>
@@ -3030,15 +3030,36 @@
       feed.scrollTop = feed.scrollHeight;
     }
 
-    async function startLiveCohost() {
-      const tiktok_username = (document.getElementById('live-tiktok')?.value || '').trim();
+    (function restoreLiveInputs() {
+      const ttEl = document.getElementById('live-tiktok');
+      if (ttEl && !ttEl.value) {
+        ttEl.value = localStorage.getItem('nexxxt_live_tiktok') || 'sikyproduction';
+      }
+    })();
+
+    async function autoConnectSaraLive() {
+      const ttEl = document.getElementById('live-tiktok');
+      const tiktok_username = (ttEl?.value || 'sikyproduction').trim() || 'sikyproduction';
+      if (ttEl) {
+        ttEl.value = tiktok_username;
+        localStorage.setItem('nexxxt_live_tiktok', tiktok_username);
+      }
       const telegram_bot_token = (document.getElementById('live-telegram')?.value || '').trim();
+      const autoSpeak = document.getElementById('live-autospeak');
+      const regia = document.getElementById('live-regia-toggle');
+      if (autoSpeak) autoSpeak.checked = true;
+      if (regia) regia.checked = true;
+      unlockAudio();
       const res = await fetch('/api/live/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tiktok_username, telegram_bot_token, cooldown_seconds: 4.0 })
+        body: JSON.stringify({ tiktok_username, telegram_bot_token, cooldown_seconds: 3.0 })
       });
       if (res.ok) renderLiveStatus(await res.json());
+    }
+
+    async function startLiveCohost() {
+      return autoConnectSaraLive();
     }
 
     async function stopLiveCohost() {
