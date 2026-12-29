@@ -222,15 +222,21 @@ class LiveCoHostManager:
             self.enqueue_message("tiktok", str(uname), "ti segue ora!", event_type="follow")
 
         last_join_ts = 0.0
+        greeted_users: set[str] = set()
 
         @client.on(JoinEvent)
         async def on_join(event: JoinEvent) -> None:
             nonlocal last_join_ts
+            uname = str(getattr(getattr(event, "user", None), "nickname", "") or getattr(getattr(event, "user", None), "unique_id", "") or "Ospite").strip()
             now = time.monotonic()
-            if now - last_join_ts >= 25.0 and self._queue.empty():
+            if uname in greeted_users:
+                return
+            if now - last_join_ts >= 4.0 and self._queue.qsize() < 8:
                 last_join_ts = now
-                uname = getattr(getattr(event, "user", None), "nickname", "") or "Ospite"
-                self.enqueue_message("tiktok", str(uname), "è entrato in live", event_type="join")
+                greeted_users.add(uname)
+                if len(greeted_users) > 300:
+                    greeted_users.clear()
+                self.enqueue_message("tiktok", uname, "è entrato in live", event_type="join")
 
         try:
             await client.start()
