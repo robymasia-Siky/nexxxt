@@ -844,12 +844,14 @@
     <div class="jarvis-title">
       <span>nexxxt · Voice Core</span>
       <span style="display:flex;align-items:center;gap:4px;">
+        <button id="avatar-mode-btn" onclick="toggleAvatarMode()" title="Cambia tra Sara e Sfera Audio" style="padding:2px 6px;font-size:10px;">Onda</button>
         <button onclick="nudgePanel('right', -60)" title="Stringi barra destra" style="padding:2px 6px;font-size:11px;">-</button>
         <button onclick="nudgePanel('right', 60)" title="Allarga barra destra" style="padding:2px 6px;font-size:11px;">+</button>
         <span id="jarvis-dot" style="width:8px;height:8px;border-radius:50%;background:#3fb950;"></span>
       </span>
     </div>
-    <canvas id="jarvis-canvas" width="260" height="260"></canvas>
+    <canvas id="avatar-canvas" width="320" height="320" style="width:100%;max-width:300px;aspect-ratio:1/1;height:auto;border-radius:12px;display:block;margin:4px auto 6px;border:1px solid var(--border);object-fit:cover;"></canvas>
+    <canvas id="jarvis-canvas" width="260" height="260" style="display:none;"></canvas>
     <div id="jarvis-state" class="jarvis-state">In attesa</div>
     <div id="jarvis-transcript" class="jarvis-transcript">Premi "Parla" per inviare comandi vocali a nexxxt.</div>
 
@@ -960,6 +962,7 @@
     </div>
   </div>
 
+  <script src="/static/avatar.js?v=7"></script>
   <script>
     let ws;
     let running = false;
@@ -2175,8 +2178,29 @@
     let currentAudioUrl = null;
     let micStream = null;
 
+    let humanoidAvatar = null;
+    let avatarMode = true;
+    (function initAvatar() {
+      const avCanvas = document.getElementById('avatar-canvas');
+      if (avCanvas && window.NexxxtHumanoidAvatar) {
+        humanoidAvatar = new window.NexxxtHumanoidAvatar(avCanvas, { transparent: false });
+        humanoidAvatar.start();
+      }
+    })();
+
+    function toggleAvatarMode() {
+      avatarMode = !avatarMode;
+      const av = document.getElementById('avatar-canvas');
+      const jv = document.getElementById('jarvis-canvas');
+      const btn = document.getElementById('avatar-mode-btn');
+      if (av) av.style.display = avatarMode ? 'block' : 'none';
+      if (jv) jv.style.display = avatarMode ? 'none' : 'block';
+      if (btn) btn.textContent = avatarMode ? 'Onda' : 'Sara';
+    }
+
     function setJarvisState(state, label) {
       jarvisState = state;
+      if (humanoidAvatar) humanoidAvatar.setState(state);
       const el = document.getElementById('jarvis-state');
       const dot = document.getElementById('jarvis-dot');
       if (el) el.textContent = label || state;
@@ -2278,6 +2302,7 @@
         ttsAnalyser.fftSize = 64;
         src.connect(ttsAnalyser);
         ttsAnalyser.connect(ttsAudioCtx.destination);
+        if (humanoidAvatar) humanoidAvatar.setAnalyser(ttsAnalyser);
       } catch (e) {}
 
       return new Promise((resolve) => {
@@ -2954,6 +2979,7 @@
       </div>
     </div>
   </div>
+  <script src="/static/avatar.js?v=7"></script>
   <script>
     let liveWs = null;
     function renderLiveStatus(st) {
