@@ -5,6 +5,8 @@
       this.ctx = canvas.getContext('2d');
       this.transparent = Boolean(opts.transparent);
       this.state = 'idle'; // idle | listening | thinking | speaking
+      this.mood = 'neutral'; // neutral | laugh | flirty
+      this.moodSmooth = { laugh: 0, flirty: 0 };
       this.analyser = null;
       this.timeData = null;
 
@@ -36,6 +38,13 @@
 
     setState(state) {
       this.state = state || 'idle';
+      if (this.state === 'idle') {
+        this.mood = 'neutral';
+      }
+    }
+
+    setMood(mood) {
+      this.mood = (mood === 'laugh' || mood === 'flirty') ? mood : 'neutral';
     }
 
     setAnalyser(analyser) {
@@ -118,6 +127,8 @@
       this.mouthOpen = Math.max(0, Math.min(1.0, this.mouthOpen + this.mouthVel * dt));
       this.energySmooth += (targetEnergy - this.energySmooth) * Math.min(1, dt * 8);
       this.thinkingSmooth += ((this.state === 'thinking' ? 1 : 0) - this.thinkingSmooth) * Math.min(1, dt * 5);
+      this.moodSmooth.laugh += ((this.mood === 'laugh' ? 1 : 0) - this.moodSmooth.laugh) * Math.min(1, dt * 4);
+      this.moodSmooth.flirty += ((this.mood === 'flirty' ? 1 : 0) - this.moodSmooth.flirty) * Math.min(1, dt * 4);
     }
 
     draw(t) {
@@ -131,7 +142,7 @@
         idle: '#58a6ff',
         listening: '#f85149',
         thinking: '#d29922',
-        speaking: '#ff5ea8',
+        speaking: this.mood === 'flirty' ? '#ff3d9a' : (this.mood === 'laugh' ? '#3fb950' : '#ff5ea8'),
       };
       const accent = accentMap[this.state] || '#58a6ff';
 
@@ -155,7 +166,9 @@
 
       const breathY = Math.sin(t * 2.0) * (side * 0.004) - this.energySmooth * (side * 0.006);
       const swayX = Math.sin(t * 0.85) * (side * 0.003);
-      const tilt = Math.sin(t * 0.75) * 0.010 + this.thinkingSmooth * 0.022 + this.energySmooth * Math.sin(t * 4.5) * 0.007;
+      const flirtyTilt = this.moodSmooth.flirty * 0.032;
+      const laughBounce = this.moodSmooth.laugh * Math.sin(t * 9.0) * (side * 0.004);
+      const tilt = Math.sin(t * 0.75) * 0.010 + this.thinkingSmooth * 0.022 + flirtyTilt + this.energySmooth * Math.sin(t * 4.5) * 0.007;
 
       ctx.save();
       if (this.transparent) {
@@ -164,12 +177,15 @@
         ctx.clip();
       }
 
-      ctx.translate(w * 0.5 + swayX, h * 0.5 + breathY);
+      ctx.translate(w * 0.5 + swayX, h * 0.5 + breathY + laughBounce);
       ctx.rotate(tilt);
       ctx.translate(-w * 0.5, -h * 0.5);
 
-      // Smooth 3-frame real-photo cross-fade (closed -> mid -> open), 0% synthetic artifacts!
-      const m = this.mouthOpen;
+      // Mood biases real mouth frame: laugh leans toward warm open smile, flirty leans toward parted lips
+      const m = Math.min(
+        1.0,
+        this.mouthOpen + this.moodSmooth.laugh * 0.32 + (this.moodSmooth.flirty * (this.mouthOpen < 0.25 ? 0.22 : 0))
+      );
       const midReady = this.frames.mid.ready;
       const openReady = this.frames.open.ready;
 
@@ -191,20 +207,24 @@
         ctx.restore();
       }
 
-      // Natural blinking using real upper-eyelid skin texture
-      if (this.blinkAmount > 0.03) {
+      // Natural blinking + flirty half-lidded / seductive wink using real upper-eyelid skin texture
+      const flirtyLid = this.moodSmooth.flirty * 0.28;
+      const effectiveBlinkL = Math.max(this.blinkAmount, flirtyLid);
+      const effectiveBlinkR = Math.max(this.blinkAmount, flirtyLid * 0.85);
+      if (effectiveBlinkL > 0.03 || effectiveBlinkR > 0.03) {
         const iw = closed.img.naturalWidth;
         const ih = closed.img.naturalHeight;
         const eyes = [
-          { u: 0.425, v: 0.342 },
-          { u: 0.573, v: 0.342 },
+          { u: 0.425, v: 0.342, amt: effectiveBlinkL },
+          { u: 0.573, v: 0.342, amt: effectiveBlinkR },
         ];
         const ew = side * 0.034;
         const eh = side * 0.015;
         for (const eye of eyes) {
+          if (eye.amt <= 0.03) continue;
           const ex = drawX + side * eye.u;
           const ey = drawY + side * eye.v;
-          const drop = eh * 1.9 * this.blinkAmount;
+          const drop = eh * 1.9 * eye.amt;
           ctx.save();
           ctx.beginPath();
           ctx.ellipse(ex, ey, ew, eh, 0, 0, Math.PI * 2);
@@ -236,5 +256,18 @@
     }
   }
 
+  function detectSpeechMood(rawText) {
+    const t = String(rawText || '').toLowerCase();
+    if (!t.trim()) return 'neutral';
+    if (/(?:😂|🤣|😄|😆|😊|\bahah|\bhaha|\blol\b|\bdivertente|\bridere|\bsorrido|\bfantastico|\bbellissimo|\beviva|\bgrande|\bfelice|\bcomplimenti)/.test(t)) {
+      return 'laugh';
+    }
+    if (/(?:😉|😘|😏|🔥|❤️|💋|\bsexy|\bsensuale|\btesoro|\bamore|\bbello|\bbacio|\bpiacere|\bstasera|\baffascinante|\bmisterios|\bdesider|\bseduc)/.test(t)) {
+      return 'flirty';
+    }
+    return 'neutral';
+  }
+
   window.NexxxtHumanoidAvatar = NexxxtHumanoidAvatar;
+  window.detectSpeechMood = detectSpeechMood;
 })();
