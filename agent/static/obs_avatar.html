@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <title>Nexxxt Live Avatar · OBS Source</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #f0f6fc;
+    }
+    .stage {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      position: relative;
+      padding-bottom: 18px;
+    }
+    canvas#obs-avatar-canvas {
+      width: min(92vw, 480px);
+      height: min(76vh, 480px);
+      display: block;
+    }
+    .subtitle-box {
+      max-width: min(90vw, 680px);
+      background: rgba(13, 17, 23, 0.84);
+      border: 1px solid rgba(88, 166, 255, 0.45);
+      border-radius: 14px;
+      padding: 10px 16px;
+      text-align: center;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .subtitle-box.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .subtitle-user {
+      font-size: 12px;
+      color: #79c0ff;
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    .subtitle-reply {
+      font-size: 17px;
+      line-height: 1.35;
+      color: #ffffff;
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <canvas id="obs-avatar-canvas" width="520" height="520"></canvas>
+    <div id="subtitle-box" class="subtitle-box">
+      <div id="subtitle-user" class="subtitle-user"></div>
+      <div id="subtitle-reply" class="subtitle-reply"></div>
+    </div>
+  </div>
+  <script src="/static/avatar.js"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const bg = params.get('bg') || 'transparent';
+    if (bg === 'green') document.body.style.background = '#00ff00';
+    else if (bg === 'dark') document.body.style.background = '#0d1117';
+
+    const canvas = document.getElementById('obs-avatar-canvas');
+    const avatar = new window.NexxxtHumanoidAvatar(canvas, { transparent: bg !== 'dark' });
+    avatar.start();
+
+    let audioCtx = null;
+    let analyser = null;
+    const queue = [];
+    let playing = false;
+    let hideTimer = null;
+
+    function showSubtitle(userLabel, replyText) {
+      const box = document.getElementById('subtitle-box');
+      document.getElementById('subtitle-user').textContent = userLabel;
+      document.getElementById('subtitle-reply').textContent = replyText;
+      box.classList.add('visible');
+      if (hideTimer) clearTimeout(hideTimer);
+    }
+
+    function hideSubtitleSoon() {
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        document.getElementById('subtitle-box').classList.remove('visible');
+      }, 3000);
+    }
+
+    async function processQueue() {
+      if (playing || !queue.length) return;
+      playing = true;
+      const item = queue.shift();
+      try {
+        showSubtitle(`[${(item.platform || 'live').toUpperCase()}] ${item.user}: ${item.text}`, item.reply);
+        avatar.setState('thinking');
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: item.reply, voice: 'kokoro:if_sara', speed: 0.78 })
+        });
+        if (!res.ok) throw new Error('TTS ' + res.status);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') await audioCtx.resume();
+        const src = audioCtx.createMediaElementSource(audio);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 64;
+        src.connect(analyser);
+        analyser.connect(audioCtx.destination);
+        avatar.setAnalyser(analyser);
+        avatar.setState('speaking');
+        await new Promise((resolve) => {
+          audio.onended = () => { URL.revokeObjectURL(url); resolve(); };
+          audio.onerror = () => { URL.revokeObjectURL(url); resolve(); };
+          audio.play().catch(() => resolve());
+        });
+      } catch (e) {
+      } finally {
+        avatar.setAnalyser(null);
+        avatar.setState('idle');
+        hideSubtitleSoon();
+        playing = false;
+        if (queue.length) processQueue();
+      }
+    }
+
+    function connectLiveWs() {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(`${proto}://${location.host}/ws/live`);
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'live_cohost_reply' && msg.data && msg.data.reply) {
+            queue.push(msg.data);
+            processQueue();
+          }
+        } catch (_) {}
+      };
+      ws.onclose = () => setTimeout(connectLiveWs, 2500);
+    }
+    connectLiveWs();
+  </script>
+</body>
+</html>

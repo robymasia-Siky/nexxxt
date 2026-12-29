@@ -844,12 +844,14 @@
     <div class="jarvis-title">
       <span>nexxxt · Voice Core</span>
       <span style="display:flex;align-items:center;gap:4px;">
+        <button id="avatar-mode-btn" onclick="toggleAvatarMode()" title="Cambia tra Avatar Umanoide e Sfera Audio" style="padding:2px 6px;font-size:10px;">Onda</button>
         <button onclick="nudgePanel('right', -60)" title="Stringi barra destra" style="padding:2px 6px;font-size:11px;">-</button>
         <button onclick="nudgePanel('right', 60)" title="Allarga barra destra" style="padding:2px 6px;font-size:11px;">+</button>
         <span id="jarvis-dot" style="width:8px;height:8px;border-radius:50%;background:#3fb950;"></span>
       </span>
     </div>
-    <canvas id="jarvis-canvas" width="260" height="260"></canvas>
+    <canvas id="avatar-canvas" width="260" height="220" style="width:100%;height:190px;border-radius:10px;display:block;margin:4px auto 6px;border:1px solid var(--border);"></canvas>
+    <canvas id="jarvis-canvas" width="260" height="260" style="display:none;"></canvas>
     <div id="jarvis-state" class="jarvis-state">In attesa</div>
     <div id="jarvis-transcript" class="jarvis-transcript">Premi "Parla" per inviare comandi vocali a nexxxt.</div>
 
@@ -882,6 +884,28 @@
           <span id="voice-speed-val">0.78x</span>
         </div>
         <input type="range" id="voice-speed" min="0.60" max="1.20" step="0.02" value="0.78" style="width:100%;accent-color:var(--accent);" oninput="document.getElementById('voice-speed-val').textContent=parseFloat(this.value).toFixed(2)+'x'" />
+      </div>
+
+      <div class="card" style="margin-top:8px;">
+        <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Live Co-Host (TikTok / Telegram)</span>
+          <span id="live-status-badge" style="font-size:10px;color:var(--muted);">OFF</span>
+        </div>
+        <input type="text" id="live-tiktok" placeholder="TikTok @username (es. siky_live)" style="width:100%;margin-bottom:6px;font-size:12px;" />
+        <input type="password" id="live-telegram" placeholder="Telegram Bot Token (@BotFather)" style="width:100%;margin-bottom:6px;font-size:12px;" />
+        <label class="toggle" style="margin-bottom:6px;">
+          <span style="font-size:11px;">Leggi risposte in diretta</span>
+          <input type="checkbox" id="live-autospeak" checked />
+        </label>
+        <div class="row" style="margin-top:0;gap:6px;">
+          <button class="primary" onclick="startLiveCohost()" style="flex:1;font-size:11px;padding:5px;">Avvia Live</button>
+          <button onclick="stopLiveCohost()" style="flex:1;font-size:11px;padding:5px;">Ferma</button>
+        </div>
+        <div class="row" style="margin-top:6px;gap:6px;">
+          <button onclick="testLiveMessage()" style="flex:1;font-size:11px;padding:5px;">Simula Chat</button>
+          <button onclick="window.open('/obs-avatar', '_blank')" style="flex:1;font-size:11px;padding:5px;">Apri OBS</button>
+        </div>
+        <div id="live-feed" style="margin-top:8px;max-height:110px;overflow-y:auto;font-size:11px;color:var(--muted);display:flex;flex-direction:column;gap:4px;"></div>
       </div>
     </div>
   </section>
@@ -938,6 +962,7 @@
     </div>
   </div>
 
+  <script src="/static/avatar.js"></script>
   <script>
     let ws;
     let running = false;
@@ -2153,8 +2178,29 @@
     let currentAudioUrl = null;
     let micStream = null;
 
+    let humanoidAvatar = null;
+    let avatarMode = true;
+    (function initAvatar() {
+      const avCanvas = document.getElementById('avatar-canvas');
+      if (avCanvas && window.NexxxtHumanoidAvatar) {
+        humanoidAvatar = new window.NexxxtHumanoidAvatar(avCanvas, { transparent: false });
+        humanoidAvatar.start();
+      }
+    })();
+
+    function toggleAvatarMode() {
+      avatarMode = !avatarMode;
+      const av = document.getElementById('avatar-canvas');
+      const jv = document.getElementById('jarvis-canvas');
+      const btn = document.getElementById('avatar-mode-btn');
+      if (av) av.style.display = avatarMode ? 'block' : 'none';
+      if (jv) jv.style.display = avatarMode ? 'none' : 'block';
+      if (btn) btn.textContent = avatarMode ? 'Onda' : 'Avatar';
+    }
+
     function setJarvisState(state, label) {
       jarvisState = state;
+      if (humanoidAvatar) humanoidAvatar.setState(state);
       const el = document.getElementById('jarvis-state');
       const dot = document.getElementById('jarvis-dot');
       if (el) el.textContent = label || state;
@@ -2256,6 +2302,7 @@
         ttsAnalyser.fftSize = 64;
         src.connect(ttsAnalyser);
         ttsAnalyser.connect(ttsAudioCtx.destination);
+        if (humanoidAvatar) humanoidAvatar.setAnalyser(ttsAnalyser);
       } catch (e) {}
 
       return new Promise((resolve) => {
@@ -2932,5 +2979,80 @@
       </div>
     </div>
   </div>
+  <script>
+    let liveWs = null;
+    function renderLiveStatus(st) {
+      const badge = document.getElementById('live-status-badge');
+      if (!badge || !st) return;
+      if (!st.running) {
+        badge.textContent = 'OFF';
+        badge.style.color = 'var(--muted)';
+        return;
+      }
+      const parts = [];
+      if (st.tiktok_username) parts.push('TikTok:' + (st.tiktok_connected ? 'OK' : '...'));
+      if (st.telegram_configured) parts.push('TG:' + (st.telegram_connected ? 'OK' : '...'));
+      badge.textContent = parts.length ? parts.join(' | ') : 'ATTIVO';
+      badge.style.color = '#3fb950';
+    }
+
+    function appendLiveFeed(html) {
+      const feed = document.getElementById('live-feed');
+      if (!feed) return;
+      const row = document.createElement('div');
+      row.style.borderLeft = '2px solid var(--accent)';
+      row.style.paddingLeft = '6px';
+      row.innerHTML = html;
+      feed.appendChild(row);
+      while (feed.children.length > 20) feed.removeChild(feed.firstChild);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    async function startLiveCohost() {
+      const tiktok_username = (document.getElementById('live-tiktok')?.value || '').trim();
+      const telegram_bot_token = (document.getElementById('live-telegram')?.value || '').trim();
+      const res = await fetch('/api/live/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tiktok_username, telegram_bot_token, cooldown_seconds: 4.0 })
+      });
+      if (res.ok) renderLiveStatus(await res.json());
+    }
+
+    async function stopLiveCohost() {
+      const res = await fetch('/api/live/stop', { method: 'POST' });
+      if (res.ok) renderLiveStatus(await res.json());
+    }
+
+    async function testLiveMessage() {
+      await fetch('/api/live/test_message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: 'tiktok', user: 'Marco', text: 'Ciao Sara! Salutami in diretta!' })
+      });
+    }
+
+    function connectLiveWs() {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      liveWs = new WebSocket(`${proto}://${location.host}/ws/live`);
+      liveWs.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'live_status') renderLiveStatus(msg.data);
+          else if (msg.type === 'live_chat_message' && msg.data) {
+            appendLiveFeed(`<b>[${msg.data.platform}] ${msg.data.user}:</b> ${msg.data.text}`);
+          } else if (msg.type === 'live_cohost_reply' && msg.data) {
+            appendLiveFeed(`<span style="color:#79c0ff"><b>Sara:</b> ${msg.data.reply}</span>`);
+            if (document.getElementById('live-autospeak')?.checked) {
+              unlockAudio();
+              speakText(msg.data.reply);
+            }
+          }
+        } catch (_) {}
+      };
+      liveWs.onclose = () => setTimeout(connectLiveWs, 3000);
+    }
+    connectLiveWs();
+  </script>
 </body>
 </html>

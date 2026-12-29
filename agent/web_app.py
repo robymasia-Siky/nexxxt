@@ -120,6 +120,21 @@ class UndoRequest(BaseModel):
     checkpoint_id: str
 
 
+class LiveStartRequest(BaseModel):
+    tiktok_username: str = ""
+    telegram_bot_token: str = ""
+    cooldown_seconds: float = 4.0
+    persona_prompt: str = ""
+    telegram_reply_back: bool = True
+
+
+class LiveTestMessageRequest(BaseModel):
+    platform: str = "tiktok"
+    user: str = "Marco"
+    text: str = "Ciao Sara! Come va la live oggi?"
+    event_type: str = "chat"
+
+
 class ApprovalWaiter:
     """Thread-safe bridge between CodingAgent's sync confirm_callback and WebSocket."""
 
@@ -1085,6 +1100,67 @@ def create_app(initial_config: AgentConfig | None = None) -> FastAPI:
             agent.request_stop()
         finally:
             active_websockets.discard(ws)
+
+    from agent.live_cohost import LiveCoHostManager
+
+    live_ws_clients: set[WebSocket] = set()
+
+    async def _broadcast_live(payload: dict[str, Any]) -> None:
+        dead: list[WebSocket] = []
+        for client_ws in list(live_ws_clients):
+            try:
+                await client_ws.send_json(payload)
+            except Exception:
+                dead.append(client_ws)
+        for d in dead:
+            live_ws_clients.discard(d)
+
+    live_cohost = LiveCoHostManager(config=config, broadcast_fn=_broadcast_live)
+
+    @app.get("/obs-avatar")
+    async def obs_avatar_page() -> FileResponse:
+        return FileResponse(static_dir / "obs_avatar.html")
+
+    @app.get("/api/live/status")
+    async def live_status() -> dict[str, Any]:
+        return live_cohost.status()
+
+    @app.post("/api/live/start")
+    async def live_start(body: LiveStartRequest) -> dict[str, Any]:
+        return await live_cohost.start(
+            tiktok_username=body.tiktok_username,
+            telegram_bot_token=body.telegram_bot_token,
+            cooldown_seconds=body.cooldown_seconds,
+            persona_prompt=body.persona_prompt,
+            telegram_reply_back=body.telegram_reply_back,
+        )
+
+    @app.post("/api/live/stop")
+    async def live_stop() -> dict[str, Any]:
+        return await live_cohost.stop()
+
+    @app.post("/api/live/test_message")
+    async def live_test_message(body: LiveTestMessageRequest) -> dict[str, Any]:
+        item = live_cohost.enqueue_message(
+            platform=body.platform,
+            user=body.user,
+            text=body.text,
+            event_type=body.event_type,
+        )
+        return {"ok": item is not None, "item": item, **live_cohost.status()}
+
+    @app.websocket("/ws/live")
+    async def live_ws(ws: WebSocket) -> None:
+        await ws.accept()
+        live_ws_clients.add(ws)
+        try:
+            await ws.send_json({"type": "live_status", "data": live_cohost.status()})
+            while True:
+                await ws.receive_text()
+        except WebSocketDisconnect:
+            live_ws_clients.discard(ws)
+        finally:
+            live_ws_clients.discard(ws)
 
     return app
 
