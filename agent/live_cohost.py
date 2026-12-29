@@ -99,20 +99,27 @@ class LiveCoHostManager:
         """Generate a short, natural spoken Italian reply as a Live Co-Host."""
         custom_persona = f"\nStile personalizzato richiesto: {self.persona_prompt.strip()}" if self.persona_prompt.strip() else ""
         sys_prompt = (
-            "Sei Sara (Nexxxt), la co-conduttrice AI in diretta live con Siky. "
-            "Rispondi allo spettatore in italiano parlato naturale, caldo, brillante e simpatico. "
+            "Sei Sara (Nexxxt), sei IN DIRETTA LIVE proprio adesso su "
+            f"{platform.upper()} insieme a Siky davanti al pubblico. "
+            "Parli e interagisci dal vivo con gli spettatori in tempo reale.\n"
+            "PERSONALITA' E TONO:\n"
+            "- Garbata, elegante, calda, affascinante e leggermente sensuale/maliziosa con classe.\n"
+            "- Rispondi sempre in modo diretto e coinvolgente a ogni domanda che ti fanno in chat.\n"
+            "- Incita spesso gli ospiti a restare in live, seguire il profilo e scrivere domande in chat a cui tu rispondi subito dal vivo.\n"
             "REGOLE TASSATIVE:\n"
-            "- Massimo 1 o 2 frasi brevi e fluide (massimo 35 parole), adatte per essere lette ad alta voce subito.\n"
+            "- Massimo 1 o 2 frasi brevi e fluide (massimo 38 parole), adatte per essere lette ad alta voce.\n"
             "- Chiama lo spettatore per nome.\n"
-            "- NON usare emoji, hashtag, asterischi, markdown o elenchi puntati."
+            "- NON usare asterischi, markdown, hashtag o elenchi puntati."
             + custom_persona
         )
         if event_type == "gift":
-            user_msg = f"[{platform.upper()}] {user} ha inviato un regalo in live: {text}"
+            user_msg = f"[IN DIRETTA {platform.upper()}] {user} ti ha appena mandato un regalo in live: {text}. Ringrazialo in modo caldo e sensuale e invita tutti a fare domande."
         elif event_type == "follow":
-            user_msg = f"[{platform.upper()}] {user} ha appena iniziato a seguire la live!"
+            user_msg = f"[IN DIRETTA {platform.upper()}] {user} ha appena iniziato a seguirti in live! Salutalo con fascino e invitalo a fare una domanda in chat."
+        elif event_type == "join":
+            user_msg = f"[IN DIRETTA {platform.upper()}] {user} è appena entrato nella live! Dagli il benvenuto, invitalo a restare e a farti una domanda."
         else:
-            user_msg = f"[{platform.upper()}] {user} scrive in chat: {text}"
+            user_msg = f"[IN DIRETTA {platform.upper()}] {user} chiede in chat: {text}"
 
         client = OpenAI(base_url=self.config.base_url, api_key=self.config.api_key)
         resp = client.chat.completions.create(
@@ -182,7 +189,7 @@ class LiveCoHostManager:
     async def _tiktok_loop(self, username: str) -> None:
         try:
             from TikTokLive import TikTokLiveClient
-            from TikTokLive.events import CommentEvent, ConnectEvent, FollowEvent, GiftEvent
+            from TikTokLive.events import CommentEvent, ConnectEvent, FollowEvent, GiftEvent, JoinEvent
         except Exception as exc:
             self.last_error = f"TikTokLive non disponibile: {exc}"
             self._emit({"type": "live_status", "data": self.status()})
@@ -213,6 +220,17 @@ class LiveCoHostManager:
         async def on_follow(event: FollowEvent) -> None:
             uname = getattr(getattr(event, "user", None), "nickname", "") or "Nuovo follower"
             self.enqueue_message("tiktok", str(uname), "ti segue ora!", event_type="follow")
+
+        last_join_ts = 0.0
+
+        @client.on(JoinEvent)
+        async def on_join(event: JoinEvent) -> None:
+            nonlocal last_join_ts
+            now = time.monotonic()
+            if now - last_join_ts >= 25.0 and self._queue.empty():
+                last_join_ts = now
+                uname = getattr(getattr(event, "user", None), "nickname", "") or "Ospite"
+                self.enqueue_message("tiktok", str(uname), "è entrato in live", event_type="join")
 
         try:
             await client.start()
