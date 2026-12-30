@@ -12,9 +12,13 @@
 
       this.frames = {
         closed: this._loadImg(opts.imageUrl || '/static/sara_avatar.jpg'),
-        mid: this._loadImg('/static/sara_mid.jpg'),
-        open: this._loadImg('/static/sara_open.jpg'),
+        mid: this._loadImg(opts.midUrl || '/static/sara_mid.jpg'),
+        open: this._loadImg(opts.openUrl || '/static/sara_open.jpg'),
       };
+      this.hasDistinctOpen = (opts.openUrl || '/static/sara_open.jpg') !== (opts.midUrl || '/static/sara_mid.jpg');
+      this.eyeCoords = Array.isArray(opts.eyes) && opts.eyes.length === 2
+        ? opts.eyes
+        : [{ u: 0.425, v: 0.342 }, { u: 0.573, v: 0.342 }];
 
       this.blinkTimer = 0;
       this.nextBlink = 2.6 + Math.random() * 2.5;
@@ -112,20 +116,19 @@
             sumSq += s * s;
           }
           const rms = Math.sqrt(sumSq / this.timeData.length);
-          targetEnergy = Math.min(1, rms * 5.2);
-          targetOpen = rms > 0.008 ? Math.min(1.0, Math.pow(rms * 5.5, 0.80)) : 0.0;
+          targetEnergy = Math.min(1, rms * 5.0);
+          targetOpen = rms > 0.010 ? Math.min(1.0, Math.pow(rms * 5.2, 0.78)) : 0.0;
         } else {
-          targetOpen = 0.35 + Math.abs(Math.sin(t * 7.2)) * 0.45;
+          targetOpen = 0.35 + Math.abs(Math.sin(t * 6.5)) * 0.45;
           targetEnergy = targetOpen;
         }
       }
 
-      const stiffness = 175;
-      const damping = 22;
-      const acc = (targetOpen - this.mouthOpen) * stiffness - this.mouthVel * damping;
-      this.mouthVel += acc * dt;
-      this.mouthOpen = Math.max(0, Math.min(1.0, this.mouthOpen + this.mouthVel * dt));
-      this.energySmooth += (targetEnergy - this.energySmooth) * Math.min(1, dt * 8);
+      // Asymmetric organic envelope: responsive opening, smooth natural closing (no jitter)
+      const rate = targetOpen > this.mouthOpen ? 15.0 : 8.5;
+      this.mouthOpen += (targetOpen - this.mouthOpen) * Math.min(1, dt * rate);
+      this.mouthOpen = Math.max(0, Math.min(1.0, this.mouthOpen));
+      this.energySmooth += (targetEnergy - this.energySmooth) * Math.min(1, dt * 6.5);
       this.thinkingSmooth += ((this.state === 'thinking' ? 1 : 0) - this.thinkingSmooth) * Math.min(1, dt * 5);
       this.moodSmooth.laugh += ((this.mood === 'laugh' ? 1 : 0) - this.moodSmooth.laugh) * Math.min(1, dt * 4);
       this.moodSmooth.flirty += ((this.mood === 'flirty' ? 1 : 0) - this.moodSmooth.flirty) * Math.min(1, dt * 4);
@@ -164,11 +167,11 @@
       const drawX = (w - side) * 0.5;
       const drawY = (h - side) * 0.42;
 
-      const breathY = Math.sin(t * 2.0) * (side * 0.004) - this.energySmooth * (side * 0.006);
-      const swayX = Math.sin(t * 0.85) * (side * 0.003);
+      const breathY = Math.sin(t * 1.9) * (side * 0.005) + this.energySmooth * Math.sin(t * 3.8) * (side * 0.008);
+      const swayX = Math.sin(t * 0.85) * (side * 0.004) + this.energySmooth * Math.cos(t * 2.1) * (side * 0.005);
       const flirtyTilt = this.moodSmooth.flirty * 0.032;
-      const laughBounce = this.moodSmooth.laugh * Math.sin(t * 9.0) * (side * 0.004);
-      const tilt = Math.sin(t * 0.75) * 0.010 + this.thinkingSmooth * 0.022 + flirtyTilt + this.energySmooth * Math.sin(t * 4.5) * 0.007;
+      const laughBounce = this.moodSmooth.laugh * Math.sin(t * 8.5) * (side * 0.005);
+      const tilt = Math.sin(t * 0.75) * 0.012 + this.thinkingSmooth * 0.022 + flirtyTilt + this.energySmooth * Math.sin(t * 2.7) * 0.014;
 
       ctx.save();
       if (this.transparent) {
@@ -181,25 +184,37 @@
       ctx.rotate(tilt);
       ctx.translate(-w * 0.5, -h * 0.5);
 
-      // Mood biases real mouth frame: laugh leans toward warm open smile, flirty leans toward parted lips
+      const smoothstep = (x) => {
+        const c = Math.max(0, Math.min(1, x));
+        return c * c * (3 - 2 * c);
+      };
+
+      // Mood biases real mouth frame smoothly without clipping or jitter
       const m = Math.min(
         1.0,
-        this.mouthOpen + this.moodSmooth.laugh * 0.32 + (this.moodSmooth.flirty * (this.mouthOpen < 0.25 ? 0.22 : 0))
+        this.mouthOpen + this.moodSmooth.laugh * 0.28 + (this.moodSmooth.flirty * (this.mouthOpen < 0.25 ? 0.22 : 0))
       );
       const midReady = this.frames.mid.ready;
-      const openReady = this.frames.open.ready;
+      const openReady = this.hasDistinctOpen && this.frames.open.ready;
 
       if (m <= 0.02 || !midReady) {
         ctx.drawImage(closed.img, drawX, drawY, side, side);
-      } else if (m < 0.45 || !openReady) {
-        const blend = Math.min(1, m / 0.45);
+      } else if (!openReady) {
+        const blend = smoothstep(m);
+        ctx.drawImage(closed.img, drawX, drawY, side, side);
+        ctx.save();
+        ctx.globalAlpha = blend;
+        ctx.drawImage(this.frames.mid.img, drawX, drawY, side, side);
+        ctx.restore();
+      } else if (m < 0.45) {
+        const blend = smoothstep(m / 0.45);
         ctx.drawImage(closed.img, drawX, drawY, side, side);
         ctx.save();
         ctx.globalAlpha = blend;
         ctx.drawImage(this.frames.mid.img, drawX, drawY, side, side);
         ctx.restore();
       } else {
-        const blend = Math.min(1, (m - 0.45) / 0.55);
+        const blend = smoothstep((m - 0.45) / 0.55);
         ctx.drawImage(this.frames.mid.img, drawX, drawY, side, side);
         ctx.save();
         ctx.globalAlpha = blend;
@@ -215,8 +230,8 @@
         const iw = closed.img.naturalWidth;
         const ih = closed.img.naturalHeight;
         const eyes = [
-          { u: 0.425, v: 0.342, amt: effectiveBlinkL },
-          { u: 0.573, v: 0.342, amt: effectiveBlinkR },
+          { u: this.eyeCoords[0].u, v: this.eyeCoords[0].v, amt: effectiveBlinkL },
+          { u: this.eyeCoords[1].u, v: this.eyeCoords[1].v, amt: effectiveBlinkR },
         ];
         const ew = side * 0.034;
         const eh = side * 0.015;
