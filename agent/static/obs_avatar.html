@@ -85,10 +85,6 @@
   <div class="stage">
     <div class="ai-badge"><span class="ai-badge-dot"></span>Generato con AI · AI-Generated</div>
     <canvas id="obs-avatar-canvas" width="520" height="520"></canvas>
-    <div id="subtitle-box" class="subtitle-box">
-      <div id="subtitle-user" class="subtitle-user"></div>
-      <div id="subtitle-reply" class="subtitle-reply"></div>
-    </div>
   </div>
   <script src="/static/avatar.js?v=13"></script>
   <script>
@@ -104,22 +100,52 @@
     let audioCtx = null;
     let analyser = null;
     const queue = [];
+    const seenIds = new Set();
     let playing = false;
-    let hideTimer = null;
 
-    function showSubtitle(userLabel, replyText) {
-      const box = document.getElementById('subtitle-box');
-      document.getElementById('subtitle-user').textContent = userLabel;
-      document.getElementById('subtitle-reply').textContent = replyText;
-      box.classList.add('visible');
-      if (hideTimer) clearTimeout(hideTimer);
+    function splitChunks(text, maxLen = 400) {
+      const sentences = String(text || '').match(/[^.!?\n]+[.!?\n]*/g) || [text];
+      const out = [];
+      let cur = '';
+      for (const s of sentences) {
+        const p = s.trim();
+        if (!p) continue;
+        if ((cur + ' ' + p).trim().length > maxLen && cur) {
+          out.push(cur.trim());
+          cur = p;
+        } else {
+          cur = (cur ? cur + ' ' : '') + p;
+        }
+      }
+      if (cur.trim()) out.push(cur.trim());
+      return out;
     }
 
-    function hideSubtitleSoon() {
-      if (hideTimer) clearTimeout(hideTimer);
-      hideTimer = setTimeout(() => {
-        document.getElementById('subtitle-box').classList.remove('visible');
-      }, 3000);
+    async function playOneChunk(chunk) {
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: chunk, voice: 'kokoro:if_sara', speed: 0.78 })
+      });
+      if (!res.ok) throw new Error('TTS ' + res.status);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+      const src = audioCtx.createMediaElementSource(audio);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.85;
+      src.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      avatar.setAnalyser(analyser);
+      avatar.setState('speaking');
+      await new Promise((resolve) => {
+        audio.onended = () => { URL.revokeObjectURL(url); resolve(); };
+        audio.onerror = () => { URL.revokeObjectURL(url); resolve(); };
+        audio.play().catch(() => { URL.revokeObjectURL(url); resolve(); });
+      });
     }
 
     async function processQueue() {
@@ -127,38 +153,16 @@
       playing = true;
       const item = queue.shift();
       try {
-        showSubtitle(`[${(item.platform || 'live').toUpperCase()}] ${item.user}: ${item.text}`, item.reply);
         if (window.detectSpeechMood) avatar.setMood(window.detectSpeechMood(item.reply));
         avatar.setState('thinking');
-        const res = await fetch('/api/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: item.reply, voice: 'kokoro:if_sara', speed: 0.78 })
-        });
-        if (!res.ok) throw new Error('TTS ' + res.status);
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') await audioCtx.resume();
-        const src = audioCtx.createMediaElementSource(audio);
-        analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 1024;
-        analyser.smoothingTimeConstant = 0.85;
-        src.connect(analyser);
-        analyser.connect(audioCtx.destination);
-        avatar.setAnalyser(analyser);
-        avatar.setState('speaking');
-        await new Promise((resolve) => {
-          audio.onended = () => { URL.revokeObjectURL(url); resolve(); };
-          audio.onerror = () => { URL.revokeObjectURL(url); resolve(); };
-          audio.play().catch(() => resolve());
-        });
+        const chunks = splitChunks(item.reply, 400);
+        for (const ch of chunks) {
+          await playOneChunk(ch);
+        }
       } catch (e) {
       } finally {
         avatar.setAnalyser(null);
         avatar.setState('idle');
-        hideSubtitleSoon();
         playing = false;
         if (queue.length) processQueue();
       }
@@ -171,6 +175,10 @@
         try {
           const msg = JSON.parse(ev.data);
           if (msg.type === 'live_cohost_reply' && msg.data && msg.data.reply) {
+            const id = msg.data.id || msg.data.reply;
+            if (seenIds.has(id)) return;
+            seenIds.add(id);
+            if (seenIds.size > 200) seenIds.clear();
             queue.push(msg.data);
             processQueue();
           }
