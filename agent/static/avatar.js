@@ -116,16 +116,16 @@
             sumSq += s * s;
           }
           const rms = Math.sqrt(sumSq / this.timeData.length);
-          targetEnergy = Math.min(1, rms * 5.0);
-          targetOpen = rms > 0.010 ? Math.min(1.0, Math.pow(rms * 5.2, 0.78)) : 0.0;
+          targetEnergy = Math.min(1, Math.max(0, (rms - 0.006) * 5.2));
+          targetOpen = Math.min(1.0, Math.max(0, (rms - 0.008) * 6.2));
         } else {
           targetOpen = 0.35 + Math.abs(Math.sin(t * 6.5)) * 0.45;
           targetEnergy = targetOpen;
         }
       }
 
-      // Asymmetric organic envelope: responsive opening, smooth natural closing (no jitter)
-      const rate = targetOpen > this.mouthOpen ? 15.0 : 8.5;
+      // Silky-smooth asymmetric syllable envelope (zero snapping/stutter)
+      const rate = targetOpen > this.mouthOpen ? 10.5 : 5.5;
       this.mouthOpen += (targetOpen - this.mouthOpen) * Math.min(1, dt * rate);
       this.mouthOpen = Math.max(0, Math.min(1.0, this.mouthOpen));
       this.energySmooth += (targetEnergy - this.energySmooth) * Math.min(1, dt * 6.5);
