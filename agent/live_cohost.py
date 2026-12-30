@@ -140,6 +140,28 @@ class LiveCoHostManager:
     def generate_reply(self, user: str, text: str, platform: str, event_type: str = "chat") -> str:
         """Generate a short, natural spoken Italian reply as a Live Co-Host."""
         custom_persona = f"\nStile personalizzato richiesto: {self.persona_prompt.strip()}" if self.persona_prompt.strip() else ""
+        if event_type == "regia":
+            max_tok = 900
+            length_rule = (
+                "- Se Siky chiede una storia, un racconto o una spiegazione, racconta in modo ricco, coinvolgente e completo (6-10 frasi).\n"
+                "- Se chiede solo un saluto o una battuta veloce, resta su 1-2 frasi."
+            )
+            user_msg = (
+                f"[ORDINE DI REGIA DA SIKY IN DIRETTA LIVE]: {text}. "
+                "Eseguilo subito parlando direttamente al pubblico in prima persona come Sara, in italiano perfetto, naturale, garbato e sensuale (senza markdown, asterischi o emoji)."
+            )
+        else:
+            max_tok = 320
+            length_rule = "- Massimo 1 o 2 frasi brevi e fluide (massimo 38 parole), adatte per essere lette ad alta voce."
+            if event_type == "gift":
+                user_msg = f"[IN DIRETTA {platform.upper()}] {user} ti ha appena mandato un regalo in live: {text}. Ringrazialo in modo caldo e sensuale e invita tutti a fare domande."
+            elif event_type == "follow":
+                user_msg = f"[IN DIRETTA {platform.upper()}] {user} ha appena iniziato a seguirti in live! Salutalo con fascino e invitalo a fare una domanda in chat."
+            elif event_type == "join":
+                user_msg = f"[IN DIRETTA {platform.upper()}] {user} è appena entrato nella live! Dagli il benvenuto, invitalo a restare e a farti una domanda."
+            else:
+                user_msg = f"[IN DIRETTA {platform.upper()}] {user} chiede in chat: {text}"
+
         sys_prompt = (
             "Sei Sara (Nexxxt), sei IN DIRETTA LIVE proprio adesso su "
             f"{platform.upper()} insieme a Siky davanti al pubblico. "
@@ -149,27 +171,10 @@ class LiveCoHostManager:
             "- Rispondi sempre in modo diretto e coinvolgente a ogni domanda che ti fanno in chat.\n"
             "- Incita spesso gli ospiti a restare in live, seguire il profilo e scrivere domande in chat a cui tu rispondi subito dal vivo.\n"
             "REGOLE TASSATIVE:\n"
-            "- Massimo 1 o 2 frasi brevi e fluide (massimo 38 parole), adatte per essere lette ad alta voce.\n"
-            "- Chiama lo spettatore per nome.\n"
+            f"{length_rule}\n"
             "- NON usare asterischi, markdown, hashtag o elenchi puntati."
             + custom_persona
         )
-        if event_type == "regia":
-            max_tok = 650
-            user_msg = (
-                f"[ORDINE DI REGIA DA SIKY IN DIRETTA LIVE]: {text}. "
-                "Eseguilo subito parlando direttamente al pubblico in prima persona come Sara, in italiano perfetto, naturale, garbato e sensuale (senza markdown, asterischi o emoji)."
-            )
-        else:
-            max_tok = 320
-            if event_type == "gift":
-                user_msg = f"[IN DIRETTA {platform.upper()}] {user} ti ha appena mandato un regalo in live: {text}. Ringrazialo in modo caldo e sensuale e invita tutti a fare domande."
-            elif event_type == "follow":
-                user_msg = f"[IN DIRETTA {platform.upper()}] {user} ha appena iniziato a seguirti in live! Salutalo con fascino e invitalo a fare una domanda in chat."
-            elif event_type == "join":
-                user_msg = f"[IN DIRETTA {platform.upper()}] {user} è appena entrato nella live! Dagli il benvenuto, invitalo a restare e a farti una domanda."
-            else:
-                user_msg = f"[IN DIRETTA {platform.upper()}] {user} chiede in chat: {text}"
 
         client = OpenAI(base_url=self.config.base_url, api_key=self.config.api_key)
         resp = client.chat.completions.create(
