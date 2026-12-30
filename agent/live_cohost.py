@@ -155,18 +155,21 @@ class LiveCoHostManager:
             + custom_persona
         )
         if event_type == "regia":
+            max_tok = 650
             user_msg = (
                 f"[ORDINE DI REGIA DA SIKY IN DIRETTA LIVE]: {text}. "
-                "Eseguilo subito parlando direttamente al pubblico in prima persona come Sara, in modo naturale, garbato e sensuale."
+                "Eseguilo subito parlando direttamente al pubblico in prima persona come Sara, in italiano perfetto, naturale, garbato e sensuale (senza markdown, asterischi o emoji)."
             )
-        elif event_type == "gift":
-            user_msg = f"[IN DIRETTA {platform.upper()}] {user} ti ha appena mandato un regalo in live: {text}. Ringrazialo in modo caldo e sensuale e invita tutti a fare domande."
-        elif event_type == "follow":
-            user_msg = f"[IN DIRETTA {platform.upper()}] {user} ha appena iniziato a seguirti in live! Salutalo con fascino e invitalo a fare una domanda in chat."
-        elif event_type == "join":
-            user_msg = f"[IN DIRETTA {platform.upper()}] {user} è appena entrato nella live! Dagli il benvenuto, invitalo a restare e a farti una domanda."
         else:
-            user_msg = f"[IN DIRETTA {platform.upper()}] {user} chiede in chat: {text}"
+            max_tok = 320
+            if event_type == "gift":
+                user_msg = f"[IN DIRETTA {platform.upper()}] {user} ti ha appena mandato un regalo in live: {text}. Ringrazialo in modo caldo e sensuale e invita tutti a fare domande."
+            elif event_type == "follow":
+                user_msg = f"[IN DIRETTA {platform.upper()}] {user} ha appena iniziato a seguirti in live! Salutalo con fascino e invitalo a fare una domanda in chat."
+            elif event_type == "join":
+                user_msg = f"[IN DIRETTA {platform.upper()}] {user} è appena entrato nella live! Dagli il benvenuto, invitalo a restare e a farti una domanda."
+            else:
+                user_msg = f"[IN DIRETTA {platform.upper()}] {user} chiede in chat: {text}"
 
         client = OpenAI(base_url=self.config.base_url, api_key=self.config.api_key)
         resp = client.chat.completions.create(
@@ -176,8 +179,8 @@ class LiveCoHostManager:
                 {"role": "user", "content": user_msg},
             ],
             temperature=0.72,
-            max_tokens=240,
-            extra_body={"reasoning_budget_tokens": 0},
+            max_tokens=max_tok,
+            extra_body={"reasoning_budget_tokens": 48},
         )
         return (resp.choices[0].message.content or "").strip()
 
